@@ -98,6 +98,7 @@ def run_desktop() -> None:
         host="127.0.0.1",
         port=port,
         log_level="warning",
+        log_config=None,
     )
     server = uvicorn.Server(server_config)
     server_thread = threading.Thread(target=server.run, daemon=True, name="PaperSeekServer")

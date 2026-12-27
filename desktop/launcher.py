@@ -11,8 +11,19 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 
+def _ensure_std_streams() -> None:
+    """Windows PyInstaller GUI builds (console=False) set sys.stdout/stderr to None; redirect safely."""
+    import io
+
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8", errors="replace") if os.path.exists(os.devnull) else io.StringIO()
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8", errors="replace") if os.path.exists(os.devnull) else io.StringIO()
+
+
 def main() -> None:
     multiprocessing.freeze_support()
+    _ensure_std_streams()
 
     # Fast isolated GPU OCR child-process entrypoint (works cleanly in frozen bundles too)
     if "--ocr-subprocess" in sys.argv:
@@ -41,9 +52,11 @@ def main() -> None:
     if args.headless:
         import uvicorn
         from backend.core.config import settings
+        from backend.main import create_app
 
         settings.port = args.port
-        uvicorn.run("backend.main:app", host="127.0.0.1", port=args.port, log_level="info")
+        app = create_app()
+        uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info", log_config=None)
     else:
         from desktop.main import run_desktop
 
