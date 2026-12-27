@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="#18181B"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="52.5" stroke="#3F3F46" stroke-width="3"/>
+  <!-- Precision Document Sheet with Folded Top-Right Corner -->
+  <path d="M68 48H146L184 86V194C184 201.732 177.732 208 170 208H68C60.268 208 54 201.732 54 194V62C54 54.268 60.268 48 68 48Z" fill="#FAFAFA"/>
+  <path d="M146 48V76C146 81.5228 150.477 86 156 86H184L146 48Z" fill="#D4D4D8"/>
+  <!-- Structured Index Lines -->
+  <rect x="76" y="102" width="62" height="10" rx="5" fill="#18181B"/>
+  <rect x="76" y="124" width="84" height="10" rx="5" fill="#52525B"/>
+  <rect x="76" y="146" width="52" height="10" rx="5" fill="#52525B"/>
+  <!-- Precision Search Lens Badge -->
+  <circle cx="176" cy="176" r="36" fill="#18181B"/>
+  <circle cx="173" cy="173" r="19" stroke="#10B981" stroke-width="9"/>
+  <path d="M187 187L200 200" stroke="#10B981" stroke-width="10" stroke-linecap="round"/>
+</svg>

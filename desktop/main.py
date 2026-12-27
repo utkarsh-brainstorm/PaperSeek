@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+# Ensure project root is on sys.path
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+import uvicorn
+import webview
+
+from backend.core.config import settings
+from backend.main import create_app
+
+
+def _find_free_port(preferred: int = 8765) -> int:
+    for port in [preferred, *range(preferred + 1, preferred + 50)]:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                continue
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _wait_for_server(url: str, timeout: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                if resp.status == 200:
+                    return True
+        except Exception:
+            time.sleep(0.15)
+    return False
+
+
+class DesktopBridge:
+    """JS-accessible pywebview bridge for native OS file and folder pickers."""
+
+    def __init__(self) -> None:
+        self._window: webview.Window | None = None
+
+    def attach(self, window: webview.Window) -> None:
+        self._window = window
+
+    def pick_files(self) -> list[str]:
+        if not self._window:
+            return []
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            allow_multiple=True,
+            file_types=(
+                "Documents & Bundles (*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.zip)",
+                "All files (*.*)",
+            ),
+        )
+        return list(result) if result else []
+
+    def pick_folder(self) -> list[str]:
+        if not self._window:
+            return []
+        result = self._window.create_file_dialog(
+            webview.FileDialog.FOLDER,
+            allow_multiple=False,
+        )
+        return list(result) if result else []
+
+    def pick_snapshot_zip(self) -> list[str]:
+        if not self._window:
+            return []
+        result = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            allow_multiple=False,
+            file_types=("PaperSeek Snapshots (*.zip)", "All files (*.*)"),
+        )
+        return list(result) if result else []
+
+
+def run_desktop() -> None:
+    os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+    port = _find_free_port(settings.port)
+    settings.port = port
+
+    app = create_app()
+    server_config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+    )
+    server = uvicorn.Server(server_config)
+    server_thread = threading.Thread(target=server.run, daemon=True, name="PaperSeekServer")
+    server_thread.start()
+
+    base_url = f"http://127.0.0.1:{port}"
+    if not _wait_for_server(f"{base_url}/api/health", timeout=20.0):
+        print("ERROR: PaperSeek backend failed to start in time.", file=sys.stderr)
+        server.should_exit = True
+        sys.exit(1)
+
+    bridge = DesktopBridge()
+    window = webview.create_window(
+        title="PaperSeek — Intelligent Local Document Search",
+        url=base_url,
+        width=1360,
+        height=880,
+        min_size=(960, 640),
+        text_select=True,
+        js_api=bridge,
+    )
+    bridge.attach(window)
+
+    def on_closed() -> None:
+        server.should_exit = True
+
+    window.events.closed += on_closed
+
+    def _apply_qt_hooks() -> None:
+        icon_path = settings.root_dir / "desktop" / "assets" / "paperseek_256.png"
+        try:
+            from PyQt6.QtGui import QIcon
+            from PyQt6.QtWebEngineCore import QWebEngineProfile
+            from PyQt6.QtWidgets import QApplication, QFileDialog
+
+            app_inst = QApplication.instance()
+            if app_inst is not None and icon_path.exists():
+                app_inst.setWindowIcon(QIcon(str(icon_path)))
+
+            profile = QWebEngineProfile.defaultProfile()
+
+            def _on_download_requested(download) -> None:
+                suggested = download.downloadFileName() or "paperseek_export.zip"
+                default_dir = Path.home() / "Downloads"
+                default_dir.mkdir(parents=True, exist_ok=True)
+                target_path, _ = QFileDialog.getSaveFileName(
+                    None,
+                    "Save PaperSeek Export",
+                    str(default_dir / suggested),
+                )
+                if not target_path:
+                    download.cancel()
+                    return
+                chosen = Path(target_path)
+                download.setDownloadDirectory(str(chosen.parent))
+                download.setDownloadFileName(chosen.name)
+                download.accept()
+
+            profile.downloadRequested.connect(_on_download_requested)
+        except Exception:
+            pass
+
+    try:
+        webview.start(_apply_qt_hooks, gui="qt")
+    except Exception:
+        # Fallback to auto-detected GUI backend if Qt is unavailable
+        webview.start()
+    finally:
+        server.should_exit = True
+        server_thread.join(timeout=3.0)
+
+
+if __name__ == "__main__":
+    run_desktop()

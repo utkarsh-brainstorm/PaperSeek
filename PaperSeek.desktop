@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PaperSeek
+Comment=Intelligent Local Document Search Engine
+Exec=./paperseek.sh
+Icon=paperseek
+Terminal=false
+Categories=Office;Utility;
+StartupWMClass=PaperSeek

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ps_bg_dark">#09090B</color>
+    <color name="ps_surface_dark">#18181B</color>
+    <color name="ps_surface_elevated">#27272A</color>
+    <color name="ps_border_dark">#3F3F46</color>
+    <color name="ps_text_primary">#FAFAFA</color>
+    <color name="ps_text_secondary">#A1A1AA</color>
+    <color name="ps_emerald">#10B981</color>
+    <color name="ps_emerald_bg">#064E3B</color>
+    <color name="ps_amber">#F59E0B</color>
+    <color name="ps_amber_bg">#451A03</color>
+    <color name="ps_red">#EF4444</color>
+    <color name="ps_accent_white">#FFFFFF</color>
+</resources>

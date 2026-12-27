@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PaperSeek Capture</string>
+    <string name="mode_manual">Manual Cluster</string>
+    <string name="mode_auto">Auto Index</string>
+    <string name="btn_complete">Complete</string>
+    <string name="camera_permission_needed">Camera permission is required to scan documents.</string>
+</resources>

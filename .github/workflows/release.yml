@@ -1,0 +1,226 @@
+name: Build & Release PaperSeek Installers
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.1.0)'
+        required: true
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = "${{ github.ref_name }}"
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $raw = "${{ github.event.inputs.tag }}"
+          }
+          $clean = $raw.TrimStart('v')
+          "tag=$raw" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$clean" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        shell: pwsh
+        run: |
+          Set-Location frontend
+          npm ci
+          npm run build
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Lightweight Dependencies & PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build Windows Binary (PyInstaller)
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean packaging/pyinstaller/paperseek.spec
+
+      - name: Smoke Test Frozen Windows Executable
+        shell: pwsh
+        run: |
+          $dataDir = Join-Path $env:RUNNER_TEMP "paperseek_smoke_data"
+          $proc = Start-Process -FilePath "dist\PaperSeek\PaperSeek.exe" `
+            -ArgumentList "--headless", "--port", "18765", "--data-dir", $dataDir `
+            -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $r = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/health" -TimeoutSec 2
+                if ($r.status -eq "ok") {
+                  $st = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/storage" -TimeoutSec 2
+                  $md = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/models/status" -TimeoutSec 2
+                  Write-Host "Health OK! DataDir=$($st.data_dir) ModelsDir=$($md.models_dir)"
+                  $ok = $true
+                  break
+                }
+              } catch { }
+            }
+            if (-not $ok) { throw "PaperSeek.exe failed headless smoke test" }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
+      - name: Build Portable Windows ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist_installer | Out-Null
+          Compress-Archive -Path "dist\PaperSeek\*" -DestinationPath "dist_installer\PaperSeek-Portable-${{ steps.ver.outputs.version }}-win64.zip" -Force
+
+      - name: Build Windows Setup Installer (.exe via Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $candidate)) {
+              choco install innosetup -y --no-progress
+            }
+            $isccPath = $candidate
+          } else {
+            $isccPath = $iscc.Source
+          }
+          & $isccPath "/DMyAppVersion=${{ steps.ver.outputs.version }}" "packaging\windows\paperseek.iss"
+          Get-ChildItem dist_installer
+
+      - name: Upload Windows Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist_installer/*
+
+  build-linux:
+    name: Build Linux Packages (.deb & .tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        run: |
+          RAW="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ github.event.inputs.tag }}"
+          fi
+          CLEAN="${RAW#v}"
+          echo "tag=${RAW}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build Frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Lightweight Dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Build Linux Binary (PyInstaller)
+        run: |
+          pyinstaller --noconfirm --clean packaging/pyinstaller/paperseek.spec
+
+      - name: Smoke Test Linux Binary
+        run: |
+          TMP_DATA=$(mktemp -d)
+          ./dist/PaperSeek/PaperSeek --headless --port 18765 --data-dir "$TMP_DATA" &
+          PID=$!
+          trap "kill $PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:18765/api/health; then
+              echo ""
+              curl -sf http://127.0.0.1:18765/api/models/status | head -c 300
+              echo ""
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+
+      - name: Package .deb and .tar.gz
+        run: |
+          chmod +x packaging/linux/build_deb.sh packaging/linux/install.sh
+          ./packaging/linux/build_deb.sh "${{ steps.ver.outputs.version }}"
+          tar -C dist -czf "dist_installer/PaperSeek-Portable-${{ steps.ver.outputs.version }}-linux-x86_64.tar.gz" PaperSeek
+          ls -lh dist_installer/
+
+      - name: Upload Linux Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: dist_installer/*
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine tag
+        id: ver
+        run: |
+          RAW="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW="${{ github.event.inputs.tag }}"
+          fi
+          echo "tag=${RAW}" >> "$GITHUB_OUTPUT"
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: "PaperSeek ${{ steps.ver.outputs.tag }}"
+          generate_release_notes: true
+          files: |
+            artifacts/windows-installers/*
+            artifacts/linux-installers/*
