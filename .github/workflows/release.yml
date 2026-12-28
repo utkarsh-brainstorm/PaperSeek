@@ -65,7 +65,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean packaging/pyinstaller/paperseek.spec
 
-      - name: Smoke Test Frozen Windows Executable
+      - name: Smoke Test Frozen Windows Executable (Headless & GUI)
         shell: pwsh
         run: |
           $dataDir = Join-Path $env:RUNNER_TEMP "paperseek_smoke_data"
@@ -81,7 +81,7 @@ jobs:
             for ($i = 0; $i -lt 45; $i++) {
               Start-Sleep -Seconds 1
               if ($proc.HasExited) {
-                Write-Host "Process exited early with code $($proc.ExitCode)"
+                Write-Host "Headless process exited early with code $($proc.ExitCode)"
                 break
               }
               try {
@@ -89,7 +89,7 @@ jobs:
                 if ($r.status -eq "ok") {
                   $st = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/storage" -TimeoutSec 2
                   $md = Invoke-RestMethod -Uri "http://127.0.0.1:18765/api/models/status" -TimeoutSec 2
-                  Write-Host "Health OK! DataDir=$($st.data_dir) ModelsDir=$($md.models_dir)"
+                  Write-Host "Headless Health OK! DataDir=$($st.data_dir) ModelsDir=$($md.models_dir)"
                   $ok = $true
                   break
                 }
@@ -102,6 +102,47 @@ jobs:
             }
           } finally {
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
+          Write-Host "Running Windows GUI Desktop launch test..."
+          $guiDataDir = Join-Path $env:RUNNER_TEMP "paperseek_gui_smoke_data"
+          $guiProc = Start-Process -FilePath "dist\PaperSeek\PaperSeek.exe" `
+            -ArgumentList "--port", "18766", "--data-dir", $guiDataDir `
+            -PassThru
+          try {
+            $guiOk = $false
+            for ($i = 0; $i -lt 45; $i++) {
+              Start-Sleep -Seconds 1
+              if ($guiProc.HasExited) {
+                Write-Host "GUI process exited early with code $($guiProc.ExitCode)"
+                break
+              }
+              try {
+                $r = Invoke-RestMethod -Uri "http://127.0.0.1:18766/api/health" -TimeoutSec 2
+                if ($r.status -eq "ok") {
+                  # Wait 6s more to confirm GUI event loop (WebView2/Qt) stays alive and does not crash after launch
+                  Start-Sleep -Seconds 6
+                  if (-not $guiProc.HasExited) {
+                    $hw = Invoke-RestMethod -Uri "http://127.0.0.1:18766/api/hardware" -TimeoutSec 2
+                    Write-Host "GUI Health & Hardware OK! GPU=$($hw.gpu_name)"
+                    $guiOk = $true
+                  } else {
+                    Write-Host "GUI process crashed shortly after health check (code $($guiProc.ExitCode))"
+                  }
+                  break
+                }
+              } catch { }
+            }
+            $desktopLog = Join-Path $guiDataDir "logs\paperseek_desktop.log"
+            if (Test-Path $desktopLog) {
+              Write-Host "--- DESKTOP LOG ---"
+              Get-Content $desktopLog
+            }
+            if (-not $guiOk) {
+              throw "PaperSeek.exe failed Windows GUI launch smoke test"
+            }
+          } finally {
+            if (-not $guiProc.HasExited) { Stop-Process -Id $guiProc.Id -Force }
           }
 
       - name: Build Portable Windows ZIP

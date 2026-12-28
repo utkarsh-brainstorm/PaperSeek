@@ -34,15 +34,20 @@ def _probe_nvidia_gpu() -> tuple[bool, str, int]:
     if not shutil.which("nvidia-smi"):
         return False, "", 0
     try:
+        kwargs: dict[str, object] = {
+            "stderr": subprocess.DEVNULL,
+            "text": True,
+            "timeout": 3,
+        }
+        if os.name == "nt":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         out = subprocess.check_output(
             [
                 "nvidia-smi",
                 "--query-gpu=name,memory.total",
                 "--format=csv,noheader,nounits",
             ],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=3,
+            **kwargs,
         ).strip()
         if not out:
             return False, "", 0

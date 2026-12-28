@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent.parent
 
@@ -10,11 +10,23 @@ datas = [
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
     (str(ROOT / "desktop" / "assets"), "desktop/assets"),
 ]
+binaries = []
 
 # Include PaddleOCR & PaddleX YAML pipeline configs (WITHOUT pre-bundled heavy weights)
 for pkg in ("paddlex", "paddleocr"):
     try:
         datas += collect_data_files(pkg, excludes=["**/tests/**", "**/__pycache__/**"])
+    except Exception:
+        pass
+
+# Include pythonnet / clr_loader runtime assets for Windows Edge WebView2
+for pkg in ("clr_loader", "webview"):
+    try:
+        datas += collect_data_files(pkg)
+    except Exception:
+        pass
+    try:
+        binaries += collect_dynamic_libs(pkg)
     except Exception:
         pass
 
@@ -33,6 +45,12 @@ hiddenimports = [
     "uvicorn.lifespan",
     "uvicorn.lifespan.on",
     "webview",
+    "webview.platforms.winforms",
+    "webview.platforms.edgechromium",
+    "webview.platforms.qt",
+    "clr",
+    "clr_loader",
+    "pythonnet",
     "PyQt6",
     "PyQt6.QtWebEngineWidgets",
     "PyQt6.QtWebEngineCore",
@@ -47,7 +65,7 @@ hiddenimports = [
     "httpx",
 ]
 
-for pkg in ("backend", "desktop", "paddleocr"):
+for pkg in ("backend", "desktop", "paddleocr", "clr_loader"):
     try:
         hiddenimports += collect_submodules(pkg, on_error="ignore")
     except Exception:
@@ -67,7 +85,7 @@ icon_file = ROOT / "desktop" / "assets" / "paperseek.ico"
 a = Analysis(
     [str(ROOT / "desktop" / "launcher.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=list(dict.fromkeys(hiddenimports)),
     hookspath=[],

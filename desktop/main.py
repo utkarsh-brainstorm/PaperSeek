@@ -105,10 +105,14 @@ def run_desktop() -> None:
     server_thread.start()
 
     base_url = f"http://127.0.0.1:{port}"
-    if not _wait_for_server(f"{base_url}/api/health", timeout=20.0):
-        print("ERROR: PaperSeek backend failed to start in time.", file=sys.stderr)
+    if not _wait_for_server(f"{base_url}/api/health", timeout=35.0):
+        print("ERROR: PaperSeek backend failed to start in time.", file=sys.stderr, flush=True)
         server.should_exit = True
-        sys.exit(1)
+        raise RuntimeError(f"PaperSeek local server did not respond at {base_url}/api/health")
+
+    webview.settings["ALLOW_DOWNLOADS"] = True
+    webview_storage = settings.cache_dir / "webview"
+    webview_storage.mkdir(parents=True, exist_ok=True)
 
     bridge = DesktopBridge()
     window = webview.create_window(
@@ -172,14 +176,47 @@ def run_desktop() -> None:
             # Keep reference alive for the lifetime of QApplication
             app_inst._paperseek_qt_helper = helper  # type: ignore[attr-defined]
             QMetaObject.invokeMethod(helper, "apply", Qt.ConnectionType.QueuedConnection)
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"WARNING: Qt window hook setup failed: {exc}", file=sys.stderr, flush=True)
 
     try:
-        webview.start(_apply_qt_hooks, gui="qt")
-    except Exception:
-        # Fallback to auto-detected GUI backend if Qt is unavailable
-        webview.start()
+        if sys.platform == "win32":
+            # Prefer native Edge WebView2 on Windows; avoid PyInstaller QtWebEngine subprocess issues.
+            try:
+                webview.start(
+                    gui="edgechromium",
+                    private_mode=False,
+                    storage_path=str(webview_storage),
+                )
+            except Exception as edge_exc:
+                print(
+                    f"WARNING: Edge WebView2 startup failed ({edge_exc}); falling back to Qt.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                os.environ.setdefault("QTWEBENGINE_DISABLE_SANDBOX", "1")
+                os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu-sandbox")
+                webview.start(
+                    _apply_qt_hooks,
+                    gui="qt",
+                    private_mode=False,
+                    storage_path=str(webview_storage),
+                )
+        else:
+            try:
+                webview.start(
+                    _apply_qt_hooks,
+                    gui="qt",
+                    private_mode=False,
+                    storage_path=str(webview_storage),
+                )
+            except Exception as qt_exc:
+                print(
+                    f"WARNING: Qt startup failed ({qt_exc}); falling back to default pywebview backend.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                webview.start(private_mode=False, storage_path=str(webview_storage))
     finally:
         server.should_exit = True
         server_thread.join(timeout=3.0)

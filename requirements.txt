@@ -12,7 +12,9 @@ httpx>=0.28.0
 paddlepaddle>=3.0.0
 paddleocr>=3.0.0
 pytesseract>=0.3.13
-pywebview[qt]>=5.3
+pywebview[qt]>=5.3; sys_platform != 'win32'
+pywebview>=5.3; sys_platform == 'win32'
+pythonnet>=3.0.0; sys_platform == 'win32'
 qtpy>=2.4.0
 PyQt6>=6.7.0
 PyQt6-WebEngine>=6.7.0
