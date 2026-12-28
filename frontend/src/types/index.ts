@@ -133,6 +133,8 @@ export interface SearchResultItem {
   sequence_number?: number;
   sequence_code?: string;
   source_timestamp?: string;
+  student_cluster_id?: string | null;
+  student_cluster_name?: string | null;
   thumbnail_url: string;
   image_url: string;
   snippet: string;
@@ -279,6 +281,7 @@ export interface StudentCluster {
   confidence: number;
   needs_verification: boolean;
   page_count: number;
+  matched_page_ids?: string[];
   members: ClusterMember[];
 }
 
@@ -290,6 +293,7 @@ export interface DocTypeGroup {
 
 export interface ProjectClustersData {
   project_id: string;
+  query?: string;
   student_clusters: StudentCluster[];
   doc_type_groups: DocTypeGroup[];
   summary?: { student_clusters: number; clustered_pages: number };

@@ -7,7 +7,6 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -186,13 +185,18 @@ class SessionReviewActivity : AppCompatActivity() {
     private fun showFullPagePreview(pg: CapturedPage) {
         val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
         val bmp = BitmapFactory.decodeFile(pg.filePath, opts)
-        val iv = ImageView(this).apply {
+        val displayH = (resources.displayMetrics.heightPixels * 0.65).toInt()
+        val iv = ZoomableImageView(this).apply {
             setImageBitmap(bmp)
-            adjustViewBounds = true
-            setPadding(16, 16, 16, 16)
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                displayH
+            )
+            setPadding(12, 12, 12, 12)
         }
         AlertDialog.Builder(this)
-            .setTitle("${pg.clusterName} · #${pg.pageNumber} · ${pg.width}x${pg.height}")
+            .setTitle("${pg.clusterName} · #${pg.pageNumber} (${pg.width}x${pg.height})")
+            .setMessage("Pinch to zoom · Double-tap to toggle 2.5x")
             .setView(iv)
             .setPositiveButton("Close", null)
             .show()

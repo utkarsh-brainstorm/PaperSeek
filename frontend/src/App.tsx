@@ -35,6 +35,12 @@ export function App() {
 
   const [searchScopeProjectId, setSearchScopeProjectId] = useState<string | null>(null);
   const [searchScopeBatchId, setSearchScopeBatchId] = useState<string | null>(null);
+  const [clusterFocus, setClusterFocus] = useState<{
+    tab: 'students' | 'types';
+    clusterId?: string | null;
+    docType?: string | null;
+    query?: string;
+  } | null>(null);
 
   const [queueCount, setQueueCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
@@ -244,6 +250,13 @@ export function App() {
             onOpenResult={(documentId, pageNumber, query) =>
               setPreviewDoc({ documentId, pageNumber, query })
             }
+            onOpenCluster={(projectId, target) => {
+              setSelectedProjectId(projectId);
+              setSelectedBatchId(null);
+              loadProjectBatches(projectId);
+              setClusterFocus(target);
+              setActiveView('clusters');
+            }}
           />
         )}
 
@@ -275,7 +288,10 @@ export function App() {
               setSelectedBatchId(null);
               setActiveView('project');
             }}
-            onOpenClusters={() => setActiveView('clusters')}
+            onOpenClusters={() => {
+              setClusterFocus(null);
+              setActiveView('clusters');
+            }}
             onSearchScope={(pid, bid) => {
               setSearchScopeProjectId(pid);
               setSearchScopeBatchId(bid || null);
@@ -303,6 +319,10 @@ export function App() {
         {activeView === 'clusters' && selectedProject && (
           <ClustersView
             project={selectedProject}
+            initialTab={clusterFocus?.tab}
+            focusClusterId={clusterFocus?.clusterId || null}
+            focusDocType={clusterFocus?.docType || null}
+            initialSearchQuery={clusterFocus?.query || ''}
             onBackToProject={() => setActiveView('project')}
             onOpenPage={(documentId, pageNumber) =>
               setPreviewDoc({ documentId, pageNumber, query: '' })

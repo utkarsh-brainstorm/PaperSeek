@@ -165,6 +165,8 @@ class SearchResultItem(BaseModel):
     sequence_number: int = 0
     sequence_code: str = ""
     source_timestamp: str = ""
+    student_cluster_id: str | None = None
+    student_cluster_name: str | None = None
     thumbnail_url: str
     image_url: str
     snippet: str

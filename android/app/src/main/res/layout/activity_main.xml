@@ -169,6 +169,21 @@
             android:textSize="10sp" />
 
         <TextView
+            android:id="@+id/tvZoomBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="16dp"
+            android:background="@drawable/bg_pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="4dp"
+            android:text="1.0x"
+            android:textColor="@color/ps_emerald"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/tvCaptureFeedback"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

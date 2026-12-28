@@ -130,34 +130,48 @@ def run_desktop() -> None:
     def _apply_qt_hooks() -> None:
         icon_path = settings.root_dir / "desktop" / "assets" / "paperseek_256.png"
         try:
+            from PyQt6.QtCore import QMetaObject, QObject, Qt, pyqtSlot
             from PyQt6.QtGui import QIcon
             from PyQt6.QtWebEngineCore import QWebEngineProfile
             from PyQt6.QtWidgets import QApplication, QFileDialog
 
             app_inst = QApplication.instance()
-            if app_inst is not None and icon_path.exists():
-                app_inst.setWindowIcon(QIcon(str(icon_path)))
+            if app_inst is None:
+                return
 
-            profile = QWebEngineProfile.defaultProfile()
+            class _QtMainSetup(QObject):
+                @pyqtSlot()
+                def apply(self) -> None:
+                    if icon_path.exists():
+                        app_inst.setWindowIcon(QIcon(str(icon_path)))
 
-            def _on_download_requested(download) -> None:
-                suggested = download.downloadFileName() or "paperseek_export.zip"
-                default_dir = Path.home() / "Downloads"
-                default_dir.mkdir(parents=True, exist_ok=True)
-                target_path, _ = QFileDialog.getSaveFileName(
-                    None,
-                    "Save PaperSeek Export",
-                    str(default_dir / suggested),
-                )
-                if not target_path:
-                    download.cancel()
-                    return
-                chosen = Path(target_path)
-                download.setDownloadDirectory(str(chosen.parent))
-                download.setDownloadFileName(chosen.name)
-                download.accept()
+                    profile = QWebEngineProfile.defaultProfile()
 
-            profile.downloadRequested.connect(_on_download_requested)
+                    def _on_download_requested(download) -> None:
+                        suggested = download.downloadFileName() or "paperseek_export.zip"
+                        default_dir = Path.home() / "Downloads"
+                        default_dir.mkdir(parents=True, exist_ok=True)
+                        target_path, _ = QFileDialog.getSaveFileName(
+                            None,
+                            "Save PaperSeek Export",
+                            str(default_dir / suggested),
+                        )
+                        if not target_path:
+                            download.cancel()
+                            return
+                        chosen = Path(target_path)
+                        download.setDownloadDirectory(str(chosen.parent))
+                        download.setDownloadFileName(chosen.name)
+                        download.accept()
+
+                    self._dl_cb = _on_download_requested
+                    profile.downloadRequested.connect(self._dl_cb)
+
+            helper = _QtMainSetup()
+            helper.moveToThread(app_inst.thread())
+            # Keep reference alive for the lifetime of QApplication
+            app_inst._paperseek_qt_helper = helper  # type: ignore[attr-defined]
+            QMetaObject.invokeMethod(helper, "apply", Qt.ConnectionType.QueuedConnection)
         except Exception:
             pass
 

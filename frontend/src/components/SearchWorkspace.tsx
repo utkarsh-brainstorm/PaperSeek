@@ -4,9 +4,11 @@ import {
   Download,
   FileText,
   Filter,
+  Layers,
   Loader2,
   Search,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import { api } from '../services/api';
@@ -19,6 +21,10 @@ interface SearchWorkspaceProps {
   initialBatchId?: string | null;
   searchInputRef: React.RefObject<HTMLInputElement>;
   onOpenResult: (documentId: string, pageNumber: number, query: string) => void;
+  onOpenCluster?: (
+    projectId: string,
+    target: { tab: 'students' | 'types'; clusterId?: string | null; docType?: string | null }
+  ) => void;
 }
 
 const DOC_TYPES = [
@@ -50,6 +56,7 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
   initialBatchId = null,
   searchInputRef,
   onOpenResult,
+  onOpenCluster,
 }) => {
   const [query, setQuery] = useState('');
   const [projectId, setProjectId] = useState<string>(initialProjectId || '');
@@ -371,6 +378,43 @@ export const SearchWorkspace: React.FC<SearchWorkspaceProps> = ({
                           className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-3 leading-relaxed"
                           dangerouslySetInnerHTML={{ __html: item.snippet }}
                         />
+                      )}
+
+                      {onOpenCluster && (
+                        <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex flex-wrap items-center gap-1.5">
+                          {item.student_cluster_id && item.student_cluster_name && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenCluster(item.project_id, {
+                                  tab: 'students',
+                                  clusterId: item.student_cluster_id,
+                                });
+                              }}
+                              title={`Open student cluster: ${item.student_cluster_name}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:hover:bg-blue-900/60 transition-colors"
+                            >
+                              <Users className="w-3 h-3" />
+                              <span className="truncate max-w-[160px]">{item.student_cluster_name}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenCluster(item.project_id, {
+                                tab: 'types',
+                                docType: item.doc_type,
+                              });
+                            }}
+                            title={`Open ${formatDocType(item.doc_type)} document-type cluster`}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 hover:bg-zinc-100 dark:bg-zinc-950 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors"
+                          >
+                            <Layers className="w-3 h-3" />
+                            <span>{formatDocType(item.doc_type)} Cluster</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>

@@ -146,12 +146,12 @@ def delete_project(project_id: str) -> dict:
 
 
 @router.get("/{project_id}/clusters")
-def get_project_clusters(project_id: str) -> dict:
+def get_project_clusters(project_id: str, q: str = Query(default="")) -> dict:
     with db_session() as conn:
         proj = conn.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not proj:
             raise HTTPException(status_code=404, detail="Project not found")
-        return get_project_clusters_data(conn, project_id)
+        return get_project_clusters_data(conn, project_id, q=q)
 
 
 @router.post("/{project_id}/clusters/rebuild")

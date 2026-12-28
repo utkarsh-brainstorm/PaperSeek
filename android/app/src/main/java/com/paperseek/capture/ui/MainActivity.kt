@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
@@ -182,9 +183,38 @@ class MainActivity : AppCompatActivity() {
             onCompleteTapped()
         }
 
-        // Tap-to-focus on 3:4 viewfinder
+        // Tap-to-focus & Pinch-to-zoom on 3:4 viewfinder
+        var isPinching = false
+        val scaleDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    isPinching = true
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val cam = camera ?: return false
+                    val zState = cam.cameraInfo.zoomState.value ?: return false
+                    val target = (zState.zoomRatio * detector.scaleFactor)
+                        .coerceIn(zState.minZoomRatio, zState.maxZoomRatio)
+                    cam.cameraControl.setZoomRatio(target)
+                    return true
+                }
+            }
+        )
+
+        binding.tvZoomBadge.setOnClickListener {
+            val cam = camera ?: return@setOnClickListener
+            val minZ = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1.0f
+            cam.cameraControl.setZoomRatio(minZ.coerceAtLeast(1.0f))
+        }
+
         binding.previewView.setOnTouchListener { _, event ->
-            if (event.action == MotionEvent.ACTION_UP) {
+            scaleDetector.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                isPinching = false
+            } else if (event.actionMasked == MotionEvent.ACTION_UP && !isPinching && !scaleDetector.isInProgress) {
                 val factory = binding.previewView.meteringPointFactory
                 val pt = factory.createPoint(event.x, event.y)
                 val action = FocusMeteringAction.Builder(pt).build()
@@ -320,6 +350,15 @@ class MainActivity : AppCompatActivity() {
                     capture,
                     analysis
                 )
+                camera?.cameraInfo?.zoomState?.observe(this) { zs ->
+                    val ratio = zs.zoomRatio
+                    if (ratio > 1.04f) {
+                        binding.tvZoomBadge.text = String.format("%.1fx  Reset", ratio)
+                        binding.tvZoomBadge.visibility = View.VISIBLE
+                    } else {
+                        binding.tvZoomBadge.visibility = View.GONE
+                    }
+                }
                 applyTorchAndFlashState()
             } catch (exc: Exception) {
                 Toast.makeText(this, "Camera failed: ${exc.message}", Toast.LENGTH_LONG).show()

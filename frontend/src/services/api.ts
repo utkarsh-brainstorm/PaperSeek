@@ -167,8 +167,10 @@ export const api = {
 
   // Settings, Hardware, Clustering & Backup
   getHardware: () => req<HardwareProfile>('/api/hardware'),
-  getProjectClusters: (projectId: string) =>
-    req<ProjectClustersData>(`/api/projects/${projectId}/clusters`),
+  getProjectClusters: (projectId: string, q?: string) => {
+    const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+    return req<ProjectClustersData>(`/api/projects/${projectId}/clusters${qs}`);
+  },
   rebuildProjectClusters: (projectId: string) =>
     req<ProjectClustersData>(`/api/projects/${projectId}/clusters/rebuild`, {
       method: 'POST',

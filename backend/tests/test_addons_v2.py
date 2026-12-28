@@ -17,13 +17,17 @@ from PIL import Image
 from sample_data.generate_samples import _create_page_image
 
 
-def _make_exif_jpg(path: Path, text: str, dt_str: str) -> None:
-    """Create a synthetic document JPEG with explicit EXIF DateTimeOriginal ('YYYY:MM:DD HH:MM:SS')."""
-    img = _create_page_image([(text, "en", 30)], width=900, height=1200)
+def _make_exif_jpg_lines(path: Path, lines: list[tuple[str, str, int]], dt_str: str) -> None:
+    """Create a synthetic document JPEG with multiple clean lines and explicit EXIF DateTimeOriginal."""
+    img = _create_page_image(lines, width=900, height=1200)
     exif = Image.Exif()
-    exif[36867] = dt_str  # DateTimeOriginal
-    exif[306] = dt_str    # DateTime
+    exif[36867] = dt_str
+    exif[306] = dt_str
     img.save(path, format="JPEG", quality=88, exif=exif.tobytes())
+
+
+def _make_exif_jpg(path: Path, text: str, dt_str: str) -> None:
+    _make_exif_jpg_lines(path, [(text, "en", 30)], dt_str)
 
 
 def _make_dated_pdf(path: Path, pages_text: list[str], pdf_mod_date: str) -> None:
@@ -294,6 +298,81 @@ def test_snapshot_export_smart_merge_and_mirror(tmp_path: Path, monkeypatch: pyt
         assert sr["total"] >= 1
         img_resp = client_c.get(sr["results"][0]["image_url"])
         assert img_resp.status_code == 200
+
+
+def test_cluster_content_search_and_search_result_cluster_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    data_dir = tmp_path / "data_cluster_search"
+    monkeypatch.setenv("PAPERSEEK_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+    from backend.core.config import settings
+
+    settings.data_dir = data_dir.resolve()
+    settings.use_gpu = False
+    settings.hardware_mode = "cpu"
+    settings.ensure_dirs()
+
+    img1 = tmp_path / "rahul_tc.jpg"
+    img2 = tmp_path / "anita_mark.jpg"
+    _make_exif_jpg_lines(
+        img1,
+        [
+            ("TRANSFER CERTIFICATE", "bold", 34),
+            ("Student Name: Rahul Verma", "en", 30),
+            ("Admission No: 4401", "en", 28),
+            ("Remarks: UniqueContentKeyXYZ", "en", 28),
+        ],
+        "2026:12:20 11:00:00",
+    )
+    _make_exif_jpg_lines(
+        img2,
+        [
+            ("MARKSHEET", "bold", 34),
+            ("Student Name: Anita Desai", "en", 30),
+            ("Admission No: 5509", "en", 28),
+            ("Remarks: DifferentTokenABC", "en", 28),
+        ],
+        "2026:12:21 12:00:00",
+    )
+
+    from backend.main import create_app
+
+    app = create_app()
+    with TestClient(app) as client:
+        p = client.post("/api/projects", json={"name": "Cluster Search Project"}).json()
+        b = client.post(f"/api/projects/{p['id']}/batches", json={"name": "Batch 1"}).json()
+        client.post(f"/api/batches/{b['id']}/import-paths", json={"paths": [str(img1), str(img2)]})
+
+        deadline = time.monotonic() + 60.0
+        while time.monotonic() < deadline:
+            st = client.get("/api/processing/status").json()
+            if st["queued_count"] == 0 and st["processing_count"] == 0:
+                break
+            time.sleep(0.25)
+
+        client.post(f"/api/projects/{p['id']}/clusters/rebuild")
+
+        # 1) Normal search includes student_cluster_id and student_cluster_name on matching result
+        sr = client.get("/api/search", params={"q": "Rahul", "project_id": p["id"]}).json()
+        assert sr["total"] >= 1
+        top = sr["results"][0]
+        assert top["student_cluster_id"]
+        assert "Rahul" in (top["student_cluster_name"] or "")
+
+        # 2) Cluster search by name
+        cl_by_name = client.get(f"/api/projects/{p['id']}/clusters", params={"q": "Anita"}).json()
+        assert len(cl_by_name["student_clusters"]) == 1
+        assert "Anita" in cl_by_name["student_clusters"][0]["cluster_name"]
+
+        # 3) Cluster search by OCR content token inside the document
+        cl_by_content = client.get(
+            f"/api/projects/{p['id']}/clusters",
+            params={"q": "UniqueContentKeyXYZ"},
+        ).json()
+        assert len(cl_by_content["student_clusters"]) == 1
+        assert "Rahul" in cl_by_content["student_clusters"][0]["cluster_name"]
+        assert len(cl_by_content["student_clusters"][0]["matched_page_ids"]) == 1
+        assert len(cl_by_content["doc_type_groups"]) >= 1
 
 
 def test_storage_and_model_status_and_gpu_release_api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -333,8 +333,82 @@ def rebuild_project_clusters(conn: sqlite3.Connection, project_id: str) -> dict[
     }
 
 
-def get_project_clusters_data(conn: sqlite3.Connection, project_id: str) -> dict[str, Any]:
-    """Return both student-linked clusters and document-type clusters across all children."""
+def _matching_page_ids_for_query(conn: sqlite3.Connection, project_id: str, raw_query: str) -> set[str]:
+    """Find all page IDs in a project whose OCR content, entities, filename, sequence, or doc_type match q."""
+    q = (raw_query or "").strip()
+    if not q:
+        return set()
+    q_low = q.lower()
+    terms = [t for t in q_low.split() if len(t) >= 2] or [q_low]
+    like_pat = f"%{q_low}%"
+
+    matched: set[str] = set()
+    # Direct metadata + filename + sequence + OCR text + entity match
+    rows = conn.execute(
+        """
+        SELECT DISTINCT p.id
+        FROM pages p
+        JOIN documents d ON d.id = p.document_id
+        JOIN batches b ON b.id = d.batch_id
+        LEFT JOIN ocr_results o ON o.page_id = p.id
+        WHERE p.project_id = ?
+          AND (
+              LOWER(d.original_filename) LIKE ?
+              OR LOWER(COALESCE(p.sequence_code, '')) LIKE ?
+              OR LOWER(COALESCE(p.doc_type, '')) LIKE ?
+              OR LOWER(REPLACE(COALESCE(p.doc_type, ''), '_', ' ')) LIKE ?
+              OR LOWER(COALESCE(d.manual_cluster_name, '')) LIKE ?
+              OR LOWER(b.name) LIKE ?
+              OR LOWER(COALESCE(o.effective_text, '')) LIKE ?
+          )
+        """,
+        (project_id, like_pat, like_pat, like_pat, like_pat, like_pat, like_pat, like_pat),
+    ).fetchall()
+    matched.update(r["id"] for r in rows)
+
+    ent_rows = conn.execute(
+        """
+        SELECT DISTINCT page_id
+        FROM entities
+        WHERE project_id = ?
+          AND (LOWER(original_value) LIKE ? OR LOWER(normalized_value) LIKE ?)
+        """,
+        (project_id, like_pat, like_pat),
+    ).fetchall()
+    matched.update(r["page_id"] for r in ent_rows)
+
+    # Multi-word token matching across combined OCR + metadata
+    if len(terms) > 1:
+        extra_rows = conn.execute(
+            """
+            SELECT p.id, d.original_filename, COALESCE(p.sequence_code, '') AS seq_code,
+                   COALESCE(o.effective_text, '') AS effective_text
+            FROM pages p
+            JOIN documents d ON d.id = p.document_id
+            LEFT JOIN ocr_results o ON o.page_id = p.id
+            WHERE p.project_id = ?
+            """,
+            (project_id,),
+        ).fetchall()
+        for r in extra_rows:
+            if r["id"] in matched:
+                continue
+            hay = f"{r['original_filename']} {r['seq_code']} {r['effective_text']}".lower()
+            if all(t in hay for t in terms):
+                matched.add(r["id"])
+
+    return matched
+
+
+def get_project_clusters_data(
+    conn: sqlite3.Connection,
+    project_id: str,
+    q: str = "",
+) -> dict[str, Any]:
+    """Return student-linked clusters and document-type groups, optionally filtered by name/content query."""
+    clean_q = (q or "").strip()
+    q_low = clean_q.lower()
+    matched_page_ids = _matching_page_ids_for_query(conn, project_id, clean_q) if clean_q else set()
     clusters_rows = conn.execute(
         """
         SELECT * FROM student_clusters
@@ -388,6 +462,24 @@ def get_project_clusters_data(conn: sqlite3.Connection, project_id: str) -> dict
     student_clusters = []
     for cr in clusters_rows:
         mems = members_by_cluster.get(cr["id"], [])
+        if clean_q:
+            meta_hay = " ".join(
+                [
+                    cr["cluster_name"] or "",
+                    cr["admission_number"] or "",
+                    cr["father_name"] or "",
+                    cr["mother_name"] or "",
+                    cr["date_of_birth"] or "",
+                ]
+            ).lower()
+            meta_match = q_low in meta_hay or all(t in meta_hay for t in q_low.split() if t)
+            matched_in_cl = [m for m in mems if m["page_id"] in matched_page_ids]
+            if not meta_match and not matched_in_cl:
+                continue
+            matched_ids = [m["page_id"] for m in matched_in_cl]
+        else:
+            matched_ids = []
+
         student_clusters.append(
             {
                 "id": cr["id"],
@@ -399,6 +491,7 @@ def get_project_clusters_data(conn: sqlite3.Connection, project_id: str) -> dict
                 "confidence": cr["confidence"],
                 "needs_verification": bool(cr["needs_verification"]),
                 "page_count": len(mems),
+                "matched_page_ids": matched_ids,
                 "members": mems,
             }
         )
@@ -421,6 +514,10 @@ def get_project_clusters_data(conn: sqlite3.Connection, project_id: str) -> dict
 
     by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for tr in type_rows:
+        if clean_q:
+            dt_label = (tr["doc_type"] or "").replace("_", " ").lower()
+            if q_low not in dt_label and tr["page_id"] not in matched_page_ids:
+                continue
         by_type[tr["doc_type"]].append(
             {
                 "page_id": tr["page_id"],
@@ -443,6 +540,7 @@ def get_project_clusters_data(conn: sqlite3.Connection, project_id: str) -> dict
 
     return {
         "project_id": project_id,
+        "query": clean_q,
         "student_clusters": student_clusters,
         "doc_type_groups": doc_type_groups,
     }

@@ -390,6 +390,29 @@ def search_pages(
     scored_results.sort(key=lambda r: (-r.raw_score, r.original_filename, r.page_number))
     total = len(scored_results)
     paged = scored_results[offset : offset + limit]
+
+    if paged:
+        pids = [item.page_id for item in paged]
+        ph = ",".join("?" for _ in pids)
+        cm_rows = conn.execute(
+            f"""
+            SELECT cm.page_id, sc.id AS cluster_id, sc.cluster_name
+            FROM cluster_members cm
+            JOIN student_clusters sc ON sc.id = cm.cluster_id
+            WHERE cm.page_id IN ({ph})
+            ORDER BY cm.confidence DESC
+            """,
+            pids,
+        ).fetchall()
+        cluster_by_page: dict[str, tuple[str, str]] = {}
+        for cm in cm_rows:
+            cluster_by_page.setdefault(cm["page_id"], (cm["cluster_id"], cm["cluster_name"]))
+        for item in paged:
+            cl = cluster_by_page.get(item.page_id)
+            if cl:
+                item.student_cluster_id = cl[0]
+                item.student_cluster_name = cl[1]
+
     latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     return SearchResponse(
