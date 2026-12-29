@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Cpu,
+  Check,
+  Copy,
   Database,
-  Download,
   Loader2,
   Play,
   RefreshCw,
@@ -19,66 +19,68 @@ import type {
   ExperimentalRunResponse,
   Project,
   SqlQueryResponse,
+  VisualFilterGroup,
 } from '../types';
+import { RenderedDataTable } from './RenderedDataTable';
+import {
+  type QueryFieldOption,
+  VisualQueryBuilder,
+  visualGroupsToSqlWhere,
+} from './VisualQueryBuilder';
 
 interface AdvancedViewProps {
   projects: Project[];
 }
 
-const SAMPLE_QUERIES = [
-  {
-    label: 'Extracted Aadhar Records',
-    sql: `SELECT sequence_code, original_filename, cluster_name, extracted_name, dob, gender, aadhar_number, name_similarity, is_outlier, outlier_reason
-FROM extracted_aadhar_records
-ORDER BY sequence_code
-LIMIT 200;`,
-  },
-  {
-    label: 'Samagra Students vs Family',
-    sql: `SELECT sequence_code, original_filename, cluster_name, family_id, member_index, member_name, samagra_member_id, role, first_name_similarity, combined_similarity
-FROM extracted_samagra_members
-ORDER BY sequence_code, member_index
-LIMIT 300;`,
-  },
-  {
-    label: 'Experimental Classifications',
-    sql: `SELECT sequence_code, original_filename, predicted_label, confidence_score, model_version
-FROM experimental_doc_predictions
-ORDER BY confidence_score ASC
-LIMIT 200;`,
-  },
-  {
-    label: 'Outliers & Low Confidence',
-    sql: `SELECT sequence_code, original_filename, cluster_name, extracted_name, aadhar_number, name_similarity, outlier_reason
-FROM extracted_aadhar_records
-WHERE is_outlier = 1 OR confidence_score < 80
-ORDER BY name_similarity ASC;`,
-  },
-];
-
 export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects }) => {
   const [subTab, setSubTab] = useState<'sql' | 'ml'>('sql');
 
-  // SQL Explorer state
+  // Table / Schema / Query state
   const [dbPath, setDbPath] = useState('');
   const [tables, setTables] = useState<DbTableInfo[]>([]);
   const [selectedTable, setSelectedTable] = useState<string>('');
   const [tableSchema, setTableSchema] = useState<DbTableSchemaResponse | null>(null);
   const [loadingTables, setLoadingTables] = useState(true);
   const [loadingSchema, setLoadingSchema] = useState(false);
+  const [copiedSchema, setCopiedSchema] = useState(false);
 
-  const [sqlText, setSqlText] = useState(SAMPLE_QUERIES[0].sql);
+  const [filterGroups, setFilterGroups] = useState<VisualFilterGroup[]>([]);
+  const [sqlText, setSqlText] = useState('SELECT * FROM v_aadhar_report LIMIT 200;');
   const [queryResult, setQueryResult] = useState<SqlQueryResponse | null>(null);
   const [queryError, setQueryError] = useState('');
   const [runningSql, setRunningSql] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
 
-  // ML Inspector & Runner state
+  // ML status / manual run state
   const [mlInfo, setMlInfo] = useState<ExperimentalMlInfo | null>(null);
   const [loadingMl, setLoadingMl] = useState(false);
   const [targetProjectId, setTargetProjectId] = useState<string>('');
   const [runningPipeline, setRunningPipeline] = useState(false);
   const [pipelineResult, setPipelineResult] = useState<ExperimentalRunResponse | null>(null);
+
+  const builderFields: QueryFieldOption[] = useMemo(() => {
+    if (!tableSchema) return [];
+    return tableSchema.columns.map((c) => ({
+      key: c.name,
+      label: `${c.name} (${c.type || 'TEXT'})`,
+      type: c.type || 'TEXT',
+    }));
+  }, [tableSchema]);
+
+  const handleSelectTable = async (tableName: string) => {
+    setSelectedTable(tableName);
+    setFilterGroups([]);
+    setLoadingSchema(true);
+    try {
+      const schema = await api.getDbTableSchema(tableName);
+      setTableSchema(schema);
+      setSqlText(`SELECT *\nFROM "${tableName}"\nLIMIT 200;`);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingSchema(false);
+    }
+  };
 
   const loadTables = async () => {
     setLoadingTables(true);
@@ -114,26 +116,21 @@ export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects }) => {
     loadMlInfo();
   }, []);
 
-  const handleSelectTable = async (tableName: string) => {
-    setSelectedTable(tableName);
-    setLoadingSchema(true);
-    try {
-      const schema = await api.getDbTableSchema(tableName);
-      setTableSchema(schema);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingSchema(false);
-    }
+  const applyVisualFiltersToSql = (nextGroups: VisualFilterGroup[]) => {
+    setFilterGroups(nextGroups);
+    if (!selectedTable) return;
+    const whereClause = visualGroupsToSqlWhere(nextGroups, builderFields);
+    const sql = whereClause
+      ? `SELECT *\nFROM "${selectedTable}"\nWHERE ${whereClause}\nLIMIT 500;`
+      : `SELECT *\nFROM "${selectedTable}"\nLIMIT 200;`;
+    setSqlText(sql);
   };
 
-  const handleRunSql = async (customSql?: string) => {
-    const q = (customSql ?? sqlText).trim();
-    if (!q) return;
+  const handleRunSql = async () => {
     setRunningSql(true);
     setQueryError('');
     try {
-      const res = await api.runSqlQuery(q, 500);
+      const res = await api.runSqlQuery(sqlText, 1000);
       setQueryResult(res);
     } catch (err: any) {
       setQueryError(err?.message || 'Query execution failed');
@@ -144,436 +141,316 @@ export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects }) => {
   };
 
   const handleExportCsv = async () => {
-    if (!sqlText.trim()) return;
     setExportingCsv(true);
     try {
       const blob = await api.exportSqlCsv(sqlText, 5000);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'paperseek_query_export.csv';
-      document.body.appendChild(a);
+      a.download = `paperseek_${selectedTable || 'query'}_export.csv`;
       a.click();
-      a.remove();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert(err?.message || 'CSV export failed');
+      setQueryError(err?.message || 'CSV export failed');
     } finally {
       setExportingCsv(false);
     }
   };
 
-  const handleRunExperimentalBatch = async () => {
+  const handleCopySchema = async () => {
+    if (!tableSchema) return;
+    const colLines = tableSchema.columns
+      .map((c) => `  ${c.name} ${c.type || 'TEXT'}${c.pk ? ' PRIMARY KEY' : ''}`)
+      .join('\n');
+    const txt = tableSchema.create_sql
+      ? `${tableSchema.create_sql}\n\n-- Columns:\n${colLines}`
+      : `${tableSchema.name}:\n${colLines}`;
+    await navigator.clipboard.writeText(txt);
+    setCopiedSchema(true);
+    setTimeout(() => setCopiedSchema(false), 1800);
+  };
+
+  const handleRunExperimental = async () => {
     setRunningPipeline(true);
     setPipelineResult(null);
     try {
       const res = await api.runExperimentalPipeline({
         project_id: targetProjectId || null,
-        run_classifier: Boolean(mlInfo?.classifier_ready),
+        run_classifier: true,
         run_extractor: true,
       });
       setPipelineResult(res);
-      await Promise.all([loadTables(), loadMlInfo()]);
+      await loadTables();
+      await loadMlInfo();
     } catch (err: any) {
-      alert(err?.message || 'Experimental batch execution failed');
+      setQueryError(err?.message || 'Failed to run experimental pipeline');
     } finally {
       setRunningPipeline(false);
     }
   };
 
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-6 select-text">
-      <div className="max-w-7xl mx-auto space-y-5">
+    <div className="flex-1 overflow-y-auto px-6 py-6">
+      <div className="max-w-6xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-              <Database className="w-5 h-5 text-zinc-500" />
-              Advanced Mode &amp; SQLite Database Explorer
+            <h1 className="text-lg font-semibold tracking-tight flex items-center gap-2">
+              <Database className="w-5 h-5 text-zinc-600 dark:text-zinc-300" />
+              Advanced Mode
             </h1>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Inspect SQLite tables and schemas, execute custom read-only SQL queries, export CSV, and
-              review experimental ML model parameters.
+            <p className="text-xs text-zinc-500 font-mono truncate max-w-2xl">
+              SQLite: {dbPath || 'paperseek.db'} (read-only explorer)
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => setSubTab('sql')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                 subTab === 'sql'
                   ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                  : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
               <Terminal className="w-3.5 h-3.5" />
-              SQLite &amp; Schemas
+              SQL Explorer &amp; Builder
             </button>
             <button
+              type="button"
               onClick={() => setSubTab('ml')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                 subTab === 'ml'
                   ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:border-zinc-100'
-                  : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300'
+                  : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
-              <Cpu className="w-3.5 h-3.5" />
-              ML Parameters &amp; Experimental Runner
+              <Sparkles className="w-3.5 h-3.5" />
+              ML Status &amp; Run
             </button>
-          </div>
-        </div>
-
-        {/* Experimental Disclaimer Banner */}
-        <div className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/70 bg-amber-50/80 dark:bg-amber-950/30 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-          <div>
-            <strong>Experimental School Workflow Notice:</strong> These classification and structured
-            extraction features are designed for custom workflows in school document management, so
-            users should not have high expectations from them. Core PaperSeek search and FTS5 indexing
-            always remain unaffected.
           </div>
         </div>
 
         {subTab === 'sql' ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Left: Table list */}
-            <div className="lg:col-span-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
-                  SQLite Tables ({tables.length})
-                </h2>
-                <button
-                  onClick={loadTables}
-                  className="p-1 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500"
-                  title="Refresh table counts"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingTables ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
-              {dbPath && (
-                <div className="text-[11px] font-mono text-zinc-500 break-all bg-zinc-50 dark:bg-zinc-950 p-2 rounded border border-zinc-200/70 dark:border-zinc-800">
-                  {dbPath}
-                </div>
-              )}
-              <div className="space-y-1 max-h-[340px] overflow-y-auto pr-1">
-                {tables.map((t) => (
-                  <button
-                    key={t.name}
-                    onClick={() => handleSelectTable(t.name)}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs text-left transition-colors ${
-                      selectedTable === t.name
-                        ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 truncate font-mono">
-                      <Table2 className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                      <span className="truncate">{t.name}</span>
-                    </span>
-                    <span className="text-[11px] opacity-75 tabular-nums">
-                      {t.row_count ?? '—'}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Selected Table Schema */}
-              {selectedTable && (
-                <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                      Schema: <code>{selectedTable}</code>
-                    </span>
-                    <button
-                      onClick={() => {
-                        const q = `SELECT * FROM "${selectedTable}" LIMIT 100;`;
-                        setSqlText(q);
-                        handleRunSql(q);
-                      }}
-                      className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      Query table
-                    </button>
-                  </div>
-                  {loadingSchema ? (
-                    <div className="py-4 text-xs text-zinc-400">Loading schema...</div>
-                  ) : tableSchema ? (
-                    <>
-                      <div className="max-h-52 overflow-y-auto border border-zinc-200 dark:border-zinc-800 rounded-lg">
-                        <table className="w-full text-[11px]">
-                          <thead className="bg-zinc-50 dark:bg-zinc-950 text-zinc-500">
-                            <tr>
-                              <th className="text-left px-2 py-1">Column</th>
-                              <th className="text-left px-2 py-1">Type</th>
-                              <th className="text-left px-2 py-1">Key</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                            {tableSchema.columns.map((c) => (
-                              <tr key={c.cid}>
-                                <td className="px-2 py-1 font-mono text-zinc-800 dark:text-zinc-200">
-                                  {c.name}
-                                </td>
-                                <td className="px-2 py-1 text-zinc-500">{c.type || 'TEXT'}</td>
-                                <td className="px-2 py-1">
-                                  {c.pk ? (
-                                    <span className="px-1 py-0.2 rounded bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 text-[10px]">
-                                      PK
-                                    </span>
-                                  ) : c.notnull ? (
-                                    <span className="text-[10px] text-zinc-400">NN</span>
-                                  ) : (
-                                    ''
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      {tableSchema.create_sql && (
-                        <pre className="p-2 rounded bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[10px] font-mono text-zinc-600 dark:text-zinc-400 overflow-x-auto whitespace-pre-wrap">
-                          {tableSchema.create_sql}
-                        </pre>
-                      )}
-                    </>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            {/* Right: SQL Query Runner & Results */}
-            <div className="lg:col-span-8 space-y-4">
-              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-                    Custom SQL Query (Read-Only)
+            {/* Left: Tables Selector + Schema Viewer & Copier */}
+            <div className="lg:col-span-4 space-y-4">
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Tables &amp; Views ({tables.length})
                   </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SAMPLE_QUERIES.map((sq) => (
-                      <button
-                        key={sq.label}
-                        onClick={() => {
-                          setSqlText(sq.sql);
-                          handleRunSql(sq.sql);
-                        }}
-                        className="px-2 py-1 rounded-md text-[11px] border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300"
-                      >
-                        {sq.label}
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={loadTables}
+                    className="p-1 rounded text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                    title="Refresh tables"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingTables ? 'animate-spin' : ''}`} />
+                  </button>
                 </div>
 
-                <textarea
-                  value={sqlText}
-                  onChange={(e) => setSqlText(e.target.value)}
-                  rows={5}
-                  spellCheck={false}
-                  className="w-full p-3 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 font-mono text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
-                  placeholder="SELECT * FROM extracted_aadhar_records LIMIT 50;"
-                />
-
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleRunSql()}
-                      disabled={runningSql}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-60"
-                    >
-                      {runningSql ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Play className="w-3.5 h-3.5" />
-                      )}
-                      Execute SQL
-                    </button>
-                    <button
-                      onClick={handleExportCsv}
-                      disabled={exportingCsv}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      {exportingCsv ? 'Exporting...' : 'Export Results as CSV'}
-                    </button>
-                  </div>
-                  {queryResult && (
-                    <span className="text-xs text-zinc-500">
-                      Returned <strong>{queryResult.row_count}</strong> rows
-                      {queryResult.truncated ? ` (capped at ${queryResult.limit})` : ''}
-                    </span>
-                  )}
-                </div>
-
-                {queryError && (
-                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 font-mono">
-                    {queryError}
-                  </div>
-                )}
-              </div>
-
-              {/* Query Results Table */}
-              {queryResult && (
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
-                  <div className="overflow-x-auto max-h-[460px]">
-                    <table className="w-full text-xs text-left">
-                      <thead className="bg-zinc-50 dark:bg-zinc-950 border-b border-zinc-200 dark:border-zinc-800 sticky top-0">
-                        <tr>
-                          {queryResult.columns.map((col) => (
-                            <th
-                              key={col}
-                              className="px-3 py-2 font-semibold font-mono text-[11px] text-zinc-600 dark:text-zinc-300 whitespace-nowrap"
-                            >
-                              {col}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                        {queryResult.rows.length === 0 ? (
-                          <tr>
-                            <td
-                              colSpan={Math.max(1, queryResult.columns.length)}
-                              className="px-3 py-6 text-center text-zinc-400"
-                            >
-                              Query returned 0 rows.
-                            </td>
-                          </tr>
-                        ) : (
-                          queryResult.rows.map((row, rIdx) => (
-                            <tr key={rIdx} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
-                              {row.map((val, cIdx) => (
-                                <td
-                                  key={cIdx}
-                                  className="px-3 py-2 text-zinc-800 dark:text-zinc-200 max-w-xs truncate"
-                                  title={val === null ? 'NULL' : String(val)}
-                                >
-                                  {val === null ? (
-                                    <span className="text-zinc-400 italic">NULL</span>
-                                  ) : (
-                                    String(val)
-                                  )}
-                                </td>
-                              ))}
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          /* ML Parameters & Experimental Runner */
-          <div className="space-y-5">
-            <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-zinc-500" />
-                  <h2 className="text-sm font-semibold">
-                    Run Experimental Models on Existing Indexed Pages (CPU)
-                  </h2>
-                </div>
-                <button
-                  onClick={loadMlInfo}
-                  className="text-xs text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 flex items-center gap-1"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingMl ? 'animate-spin' : ''}`} />
-                  Refresh ML Info
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3 text-xs">
                 <select
-                  value={targetProjectId}
-                  onChange={(e) => setTargetProjectId(e.target.value)}
-                  className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950"
+                  value={selectedTable}
+                  onChange={(e) => handleSelectTable(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs font-mono"
                 >
-                  <option value="">All Projects</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
+                  {tables.map((t) => (
+                    <option key={t.name} value={t.name}>
+                      {t.name} ({t.row_count ?? 0} rows · {t.type})
                     </option>
                   ))}
                 </select>
-                <button
-                  onClick={handleRunExperimentalBatch}
-                  disabled={runningPipeline}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-60"
-                >
-                  {runningPipeline ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5" />
-                  )}
-                  {runningPipeline
-                    ? 'Running CPU Inference & Extraction...'
-                    : 'Run Classifier & Structured Extractor'}
-                </button>
               </div>
 
-              {pipelineResult && (
-                <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-800 dark:text-emerald-200">
-                  Processed <strong>{pipelineResult.processed_pages}</strong> pages · Classified:{' '}
-                  <strong>{pipelineResult.classified}</strong> · Aadhar rows upserted:{' '}
-                  <strong>{pipelineResult.aadhar_records_upserted}</strong> · Samagra member rows
-                  upserted: <strong>{pipelineResult.samagra_members_upserted}</strong>
+              {/* Schema Viewer & Copier */}
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold truncate">
+                    <Table2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                    <span className="truncate font-mono">{selectedTable || 'Schema'}</span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!tableSchema}
+                    onClick={handleCopySchema}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+                  >
+                    {copiedSchema ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                    {copiedSchema ? 'Copied' : 'Copy Schema'}
+                  </button>
                 </div>
-              )}
+
+                {loadingSchema ? (
+                  <div className="py-6 flex justify-center text-zinc-400">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  </div>
+                ) : tableSchema ? (
+                  <div className="space-y-2">
+                    <div className="max-h-60 overflow-y-auto border border-zinc-100 dark:border-zinc-800 rounded-lg divide-y divide-zinc-100 dark:divide-zinc-800">
+                      {tableSchema.columns.map((c) => (
+                        <div
+                          key={c.cid}
+                          onClick={() => setSqlText((prev) => `${prev}${prev.endsWith(' ') ? '' : ' '}"${c.name}"`)}
+                          title="Click to insert column into SQL editor"
+                          className="px-2.5 py-1.5 flex items-center justify-between text-[11px] hover:bg-zinc-50 dark:hover:bg-zinc-800/50 cursor-pointer"
+                        >
+                          <span className="font-mono text-zinc-800 dark:text-zinc-200">
+                            {c.name}
+                            {c.pk ? <span className="ml-1 text-[9px] text-amber-600 font-sans">PK</span> : null}
+                          </span>
+                          <span className="font-mono text-[10px] text-zinc-400">{c.type || 'TEXT'}</span>
+                        </div>
+                      ))}
+                    </div>
+                    {tableSchema.create_sql && (
+                      <pre className="p-2 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[10px] font-mono text-zinc-600 dark:text-zinc-400 overflow-x-auto max-h-28 select-text">
+                        {tableSchema.create_sql}
+                      </pre>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             </div>
 
-            {mlInfo && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-3 text-xs">
-                  <h3 className="text-sm font-semibold">Runtime Model Status &amp; DB Counts</h3>
-                  <div className="space-y-1.5">
-                    <div>
-                      Models directory:{' '}
-                      <code className="text-[11px] bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded">
-                        {mlInfo.experimental_models_dir}
-                      </code>
-                    </div>
-                    <div>
-                      Classifier ONNX ready:{' '}
-                      <strong>{mlInfo.classifier_ready ? 'Yes (CPU ONNX)' : 'Not trained yet'}</strong>
-                    </div>
-                    <div>
-                      Extractor ONNX ready:{' '}
-                      <strong>
-                        Aadhar={mlInfo.extractor_ready.aadhar_onnx ? 'Yes' : 'No'}, Samagra=
-                        {mlInfo.extractor_ready.samagra_onnx ? 'Yes' : 'No'}
-                      </strong>
-                    </div>
-                    <div>
-                      Extracted Aadhar rows:{' '}
-                      <strong>{mlInfo.db_stats.extracted_aadhar_records}</strong>
-                    </div>
-                    <div>
-                      Extracted Samagra members:{' '}
-                      <strong>{mlInfo.db_stats.extracted_samagra_members}</strong> (Students flagged:{' '}
-                      <strong>{mlInfo.db_stats.extracted_samagra_students}</strong>)
-                    </div>
-                  </div>
-                  <pre className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono overflow-x-auto max-h-72">
-                    {JSON.stringify(mlInfo.classifier_meta, null, 2)}
-                  </pre>
-                </div>
+            {/* Right: Visual Filter Builder + SQL Query Editor + Results Table */}
+            <div className="lg:col-span-8 space-y-4">
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-4">
+                <VisualQueryBuilder
+                  fields={builderFields}
+                  groups={filterGroups}
+                  onChange={applyVisualFiltersToSql}
+                  title="Visual Filter Builder (Syncs with SQL Editor)"
+                />
 
-                <div className="p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 space-y-3 text-xs">
-                  <h3 className="text-sm font-semibold">Training Report &amp; Hyperparameters</h3>
-                  <pre className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-[11px] font-mono overflow-x-auto max-h-96">
-                    {JSON.stringify(
-                      Object.keys(mlInfo.training_report || {}).length > 0
-                        ? mlInfo.training_report
-                        : mlInfo.extractor_meta,
-                      null,
-                      2
-                    )}
-                  </pre>
+                <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                      SQL Query Editor (Read-Only)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={runningSql}
+                      onClick={handleRunSql}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-50"
+                    >
+                      {runningSql ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                      Run Query
+                    </button>
+                  </div>
+                  <textarea
+                    value={sqlText}
+                    onChange={(e) => setSqlText(e.target.value)}
+                    rows={5}
+                    spellCheck={false}
+                    className="w-full p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 font-mono text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-zinc-900/10"
+                  />
                 </div>
               </div>
-            )}
+
+              {queryError && (
+                <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300 text-xs font-mono">
+                  {queryError}
+                </div>
+              )}
+
+              <RenderedDataTable
+                columns={queryResult?.columns || []}
+                rows={queryResult?.rows || []}
+                truncated={queryResult?.truncated}
+                onExportCsv={handleExportCsv}
+                exportingCsv={exportingCsv}
+                emptyMessage='Pick a table or write a SELECT query, then click "Run Query".'
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 dark:border-amber-900/60 dark:bg-amber-950/30 flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 dark:text-amber-200">
+                <div className="font-semibold">Experimental School Document Workflow Note</div>
+                <p className="mt-0.5">
+                  {mlInfo?.disclaimer ||
+                    'This feature is designed for custom workflows in school document management, so users should not have high expectations from it.'}
+                </p>
+              </div>
+            </div>
+
+            {loadingMl ? (
+              <div className="py-10 flex justify-center text-zinc-400">
+                <Loader2 className="w-5 h-5 animate-spin" />
+              </div>
+            ) : mlInfo ? (
+              <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold">Run Experimental CPU Pipeline</div>
+                    <div className="text-[11px] text-zinc-500">
+                      Runs CPU classification (skipping pre-labelled Android docs) and extracts Aadhar / Samagra fields into SQLite.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={targetProjectId}
+                      onChange={(e) => setTargetProjectId(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-xs"
+                    >
+                      <option value="">All Projects</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={runningPipeline}
+                      onClick={handleRunExperimental}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 disabled:opacity-50"
+                    >
+                      {runningPipeline ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                      Run Now
+                    </button>
+                  </div>
+                </div>
+
+                {pipelineResult && (
+                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs">
+                    Processed <strong>{pipelineResult.processed_pages}</strong> pages · Classified{' '}
+                    <strong>{pipelineResult.classified}</strong> · Skipped pre-labelled{' '}
+                    <strong>{pipelineResult.skipped_prelabeled ?? 0}</strong> · Aadhar rows{' '}
+                    <strong>{pipelineResult.aadhar_records_upserted}</strong> · Samagra members{' '}
+                    <strong>{pipelineResult.samagra_members_upserted}</strong>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <div className="text-zinc-400 text-[11px]">Classifier ONNX</div>
+                    <div className="font-semibold mt-0.5">{mlInfo.classifier_ready ? 'Ready (CPU)' : 'Missing'}</div>
+                  </div>
+                  <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <div className="text-zinc-400 text-[11px]">Test Accuracy</div>
+                    <div className="font-semibold mt-0.5">
+                      {mlInfo.training_report?.classifier?.test_acc != null
+                        ? `${(mlInfo.training_report.classifier.test_acc * 100).toFixed(2)}%`
+                        : '—'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <div className="text-zinc-400 text-[11px]">Aadhar Records</div>
+                    <div className="font-semibold mt-0.5">{mlInfo.db_stats.extracted_aadhar_records}</div>
+                  </div>
+                  <div className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800">
+                    <div className="text-zinc-400 text-[11px]">Samagra Members</div>
+                    <div className="font-semibold mt-0.5">
+                      {mlInfo.db_stats.extracted_samagra_members} ({mlInfo.db_stats.extracted_samagra_students} students)
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

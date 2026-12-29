@@ -287,3 +287,171 @@ def test_v5_schema_advanced_api_and_student_cluster_link(tmp_path: Path, monkeyp
         )
         assert r_q2.status_code == 200
         assert r_q2.json()["rows"] == [["Mahesh Sharma", "family_member"], ["Rahul Sharma", "student"]]
+
+        # 8. Cluster doc_checklist & Beginner Data Extraction presets + nested filter preview/CSV
+        r_cl = client.get(f"/api/projects/{proj_id}/clusters")
+        assert r_cl.status_code == 200
+        cl_list = r_cl.json()["student_clusters"]
+        assert len(cl_list) == 1
+        assert "doc_checklist" in cl_list[0]
+        assert cl_list[0]["doc_checklist"] == {"Aadhar": False, "TC": False, "Marksheet": False, "Samagra": False}
+
+        r_pre = client.get("/api/advanced/data-extract/presets")
+        assert r_pre.status_code == 200
+        preset_ids = {p["id"] for p in r_pre.json()["presets"]}
+        assert {"aadhar_records", "samagra_members", "student_checklist", "documents_summary"}.issubset(preset_ids)
+
+        r_ext_prev = client.post(
+            "/api/advanced/data-extract/preview",
+            json={
+                "preset": "aadhar_records",
+                "project_id": proj_id,
+                "columns": ["extracted_name", "aadhar_number"],
+                "filter_groups": [
+                    {
+                        "_type": "group",
+                        "id": "g1",
+                        "joiner": "AND",
+                        "items": [
+                            {
+                                "_type": "condition",
+                                "id": "c1",
+                                "joiner": "AND",
+                                "field": "cluster_name",
+                                "operator": "contains",
+                                "value": "rahul",
+                                "value2": "",
+                                "rhs_type": "value",
+                            }
+                        ],
+                    }
+                ],
+                "limit": 50,
+            },
+        )
+        assert r_ext_prev.status_code == 200
+        prev_json = r_ext_prev.json()
+        assert prev_json["columns"] == ["Student Name (Aadhar)", "Aadhaar Number"]
+        assert prev_json["rows"] == [["Rahul Sharma", "123456789012"]]
+
+        r_ext_csv = client.post(
+            "/api/advanced/data-extract/export",
+            json={
+                "preset": "aadhar_records",
+                "project_id": proj_id,
+                "columns": ["extracted_name", "aadhar_number"],
+                "filter_groups": [],
+                "limit": 50,
+            },
+        )
+        assert r_ext_csv.status_code == 200
+        assert "Student Name (Aadhar),Aadhaar Number" in r_ext_csv.text
+
+
+def test_prelabeled_android_bundle_locks_classification_and_runs_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import zipfile
+    from PIL import Image
+    from backend.services.bundle_import import import_bundle_zip_to_batch
+    from backend.core.database import db_session, utc_now
+
+    app, settings = _setup_app(tmp_path, monkeypatch)
+
+    with TestClient(app) as client:
+        p = client.post("/api/projects", json={"name": "AndroidTestProj", "description": ""}).json()
+        b = client.post(f"/api/projects/{p['id']}/batches", json={"name": "MobileBatch", "description": ""}).json()
+
+        img_a = tmp_path / "p1.jpg"
+        Image.new("RGB", (200, 200), (255, 255, 255)).save(img_a, "JPEG")
+        bundle_zip = tmp_path / "capture_bundle.zip"
+        manifest = {
+            "app": "paperseek-android",
+            "mode": "manual_cluster",
+            "clusters": [
+                {
+                    "name": "Amit Patel",
+                    "pages": [
+                        {
+                            "file": "Amit Patel/page_001.jpg",
+                            "timestamp_iso": "2026-12-29T10:00:00Z",
+                            "verified_doc_type": "Aadhar",
+                            "doc_type_locked": True,
+                        }
+                    ],
+                }
+            ],
+        }
+        with zipfile.ZipFile(bundle_zip, "w") as zf:
+            zf.writestr("manifest.json", json.dumps(manifest))
+            zf.write(img_a, "Amit Patel/page_001.jpg")
+
+        with db_session(cfg=settings) as conn:
+            res = import_bundle_zip_to_batch(
+                conn,
+                project_id=p["id"],
+                batch_id=b["id"],
+                zip_path=bundle_zip,
+                cfg=settings,
+            )
+            assert len(res) == 1
+            doc_id = res[0].document_id
+            assert doc_id
+            doc = conn.execute("SELECT doc_type, experimental_doc_type, doc_type_locked, doc_type_source FROM documents WHERE id = ?", (doc_id,)).fetchone()
+            assert doc["doc_type"] == "identity_document"
+            assert doc["experimental_doc_type"] == "Aadhar"
+            assert doc["doc_type_locked"] == 1
+            assert doc["doc_type_source"] == "android_user"
+
+            # Simulate completed OCR page + test manual /api/advanced/run-experimental respects lock
+            page_id = str(uuid.uuid4())
+            now = utc_now()
+            conn.execute(
+                """
+                INSERT INTO pages(
+                    id, document_id, project_id, batch_id, page_number, image_path,
+                    thumbnail_path, width, height, ocr_status, doc_type, experimental_doc_type,
+                    doc_type_locked, doc_type_source, sequence_number, sequence_code, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 1, '/tmp/p1.jpg', '/tmp/t1.jpg', 800, 1000, 'COMPLETED',
+                          'identity_document', 'Aadhar', 1, 'android_user', 1, 'AndroidTestProj_MobileBatch_00001', ?, ?)
+                """,
+                (page_id, doc_id, p["id"], b["id"], now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO ocr_results(
+                    id, page_id, document_id, project_id, batch_id, original_text,
+                    normalized_text, effective_text, engine_name, engine_version,
+                    language_detected, avg_confidence, regions_json, processed_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'paddleocr', '3', 'en', 0.95, '[]', ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    page_id,
+                    doc_id,
+                    p["id"],
+                    b["id"],
+                    "Amit Patel\nDOB: 02/03/2013\nMale\n9876 5432 1098",
+                    "amit patel 02/03/2013 male 9876 5432 1098",
+                    "Amit Patel\nDOB: 02/03/2013\nMale\n9876 5432 1098",
+                    now,
+                    now,
+                ),
+            )
+
+        # Even if classifier isn't triggered / forced, run-experimental skips locked docs during classification and runs Aadhar extractor!
+        r_run = client.post(
+            "/api/advanced/run-experimental",
+            json={"project_id": p["id"], "run_classifier": False, "run_extractor": True},
+        )
+        assert r_run.status_code == 200
+        rj = r_run.json()
+        assert rj["skipped_prelabeled"] == 0
+        assert rj["aadhar_records_upserted"] == 1
+
+        r_q = client.post(
+            "/api/advanced/query",
+            json={"sql": "SELECT extracted_name, dob, gender, aadhar_number FROM extracted_aadhar_records"},
+        )
+        assert r_q.status_code == 200
+        assert r_q.json()["rows"] == [["Amit Patel", "02/03/2013", "Male", "987654321098"]]

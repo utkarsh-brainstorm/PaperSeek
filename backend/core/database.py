@@ -8,7 +8,7 @@ from typing import Iterator
 
 from backend.core.config import Settings, settings as default_settings
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def utc_now() -> str:
@@ -398,6 +398,56 @@ def init_db(db_path: Path | None = None, cfg: Settings = default_settings) -> No
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
                 (5, utc_now(), "Experimental doc classification and structured Aadhar/Samagra extraction tables"),
+            )
+
+        if current_version < 6:
+            _ensure_column(conn, "documents", "doc_type_locked", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column(conn, "documents", "doc_type_source", "TEXT NOT NULL DEFAULT 'auto'")
+            _ensure_column(conn, "pages", "doc_type_locked", "INTEGER NOT NULL DEFAULT 0")
+            _ensure_column(conn, "pages", "doc_type_source", "TEXT NOT NULL DEFAULT 'auto'")
+            conn.executescript(
+                """
+                CREATE VIEW IF NOT EXISTS v_aadhar_report AS
+                SELECT
+                    a.sequence_code AS "Sequence ID",
+                    p.name AS "Project",
+                    b.name AS "Batch",
+                    a.cluster_name AS "Cluster Name",
+                    a.extracted_name AS "Student Name",
+                    a.dob AS "DOB",
+                    a.gender AS "Gender",
+                    a.aadhar_number AS "Aadhaar Number",
+                    ROUND(a.name_similarity, 1) AS "Name Match %",
+                    ROUND(a.confidence_score, 1) AS "Confidence %",
+                    CASE WHEN a.is_outlier = 1 THEN 'Yes' ELSE 'No' END AS "Outlier",
+                    a.outlier_reason AS "Outlier Reason",
+                    a.original_filename AS "Source File"
+                FROM extracted_aadhar_records a
+                JOIN projects p ON p.id = a.project_id
+                JOIN batches b ON b.id = a.batch_id;
+
+                CREATE VIEW IF NOT EXISTS v_samagra_report AS
+                SELECT
+                    s.sequence_code AS "Sequence ID",
+                    p.name AS "Project",
+                    b.name AS "Batch",
+                    s.cluster_name AS "Cluster Name",
+                    s.family_id AS "Samagra Family ID",
+                    s.member_index AS "Member #",
+                    s.member_name AS "Member Name",
+                    s.samagra_member_id AS "Samagra Member ID",
+                    CASE WHEN s.role = 'student' THEN 'Student' ELSE 'Family Member' END AS "Role",
+                    ROUND(s.first_name_similarity, 1) AS "First Name Match %",
+                    ROUND(s.combined_similarity, 1) AS "Combined Match %",
+                    s.original_filename AS "Source File"
+                FROM extracted_samagra_members s
+                JOIN projects p ON p.id = s.project_id
+                JOIN batches b ON b.id = s.batch_id;
+                """
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
+                (6, utc_now(), "Pre-labelled document lock flags and clean reporting views"),
             )
 
 

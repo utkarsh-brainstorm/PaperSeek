@@ -136,7 +136,7 @@
         android:layout_height="0dp"
         android:layout_marginHorizontal="8dp"
         android:background="#000000"
-        app:layout_constraintBottom_toTopOf="@id/clusterBar"
+        app:layout_constraintBottom_toTopOf="@id/docTypeStrip"
         app:layout_constraintDimensionRatio="3:4"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -197,13 +197,91 @@
             android:visibility="gone" />
     </FrameLayout>
 
-    <!-- Active Cluster Bar (Manual Cluster Mode: '+' button + active cluster name) -->
+    <!-- Instant Post-Capture Classification Pill Row (Click any to override) -->
+    <LinearLayout
+        android:id="@+id/docTypeStrip"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="14dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toTopOf="@id/clusterBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/btnDocAadhar"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="Aadhar"
+            android:textColor="@color/ps_text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnDocSamagra"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="Samagra"
+            android:textColor="@color/ps_text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnDocTc"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="0.7"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="TC"
+            android:textColor="@color/ps_text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnDocMarksheet"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1.1"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="Marksheet"
+            android:textColor="@color/ps_text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnDocOther"
+            android:layout_width="0dp"
+            android:layout_height="30dp"
+            android:layout_weight="0.75"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:text="Other"
+            android:textColor="@color/ps_text_secondary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Active Cluster Bar (Manual Cluster Mode: '+' button + active cluster name + quick edit/apply) -->
     <LinearLayout
         android:id="@+id/clusterBar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="14dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:background="@drawable/bg_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -235,17 +313,44 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Tap + to name first cluster"
+                android:text="Scan Aadhar or tap + New"
                 android:textColor="@color/ps_text_primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
         <TextView
+            android:id="@+id/btnSuggestName"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:text="Use Name"
+            android:textColor="@color/ps_emerald"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnEditClusterName"
+            android:layout_width="wrap_content"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_pill"
+            android:gravity="center"
+            android:paddingHorizontal="8dp"
+            android:text="Edit"
+            android:textColor="@color/ps_text_primary"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
             android:id="@+id/tvClusterCount"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
+            android:layout_marginEnd="8dp"
             android:text="0 pages"
             android:textColor="@color/ps_text_secondary"
             android:textSize="12sp" />

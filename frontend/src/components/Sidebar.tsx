@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Database,
+  FileSpreadsheet,
   FolderKanban,
   LayoutDashboard,
   Layers,
@@ -126,6 +127,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {failedCount}
             </span>
           ) : null
+        )}
+        {navBtn(
+          activeView === 'extract',
+          <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+          'Data Extraction',
+          () => onNavigate('extract')
         )}
         {navBtn(
           activeView === 'advanced',

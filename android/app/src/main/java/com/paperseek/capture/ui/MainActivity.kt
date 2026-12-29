@@ -33,11 +33,13 @@ import com.paperseek.capture.camera.SharpnessAnalyzer
 import com.paperseek.capture.databinding.ActivityMainBinding
 import com.paperseek.capture.export.BundleExportUi
 import com.paperseek.capture.imaging.DocumentImageProcessor
+import com.paperseek.capture.ml.SmartDocClassifier
 import com.paperseek.capture.model.CaptureMode
 import com.paperseek.capture.model.CaptureSession
 import com.paperseek.capture.model.CapturedPage
 import com.paperseek.capture.model.DocumentCluster
 import com.paperseek.capture.model.SessionStore
+import com.paperseek.capture.model.VerifiedDocType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -63,6 +65,8 @@ class MainActivity : AppCompatActivity() {
     private var torchEnabled: Boolean = false
     private var bestShotEnabled: Boolean = true
     private var isCapturing: Boolean = false
+    private var lastAnalyzedPageId: String? = null
+    private var pendingSuggestedName: String? = null
 
     private lateinit var session: CaptureSession
 
@@ -162,7 +166,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnNewCluster.setOnClickListener {
-            promptForNewClusterName(captureAfterCreate = false)
+            createPendingStudentCluster()
+        }
+
+        binding.btnEditClusterName.setOnClickListener {
+            if (session.mode == CaptureMode.MANUAL_CLUSTER) {
+                val active = session.activeCluster() ?: createPendingStudentCluster()
+                renameClusterDialog(active)
+            }
+        }
+
+        binding.btnSuggestName.setOnClickListener {
+            val sName = pendingSuggestedName ?: return@setOnClickListener
+            val active = session.activeCluster() ?: return@setOnClickListener
+            applyClusterName(active, sName)
+            pendingSuggestedName = null
+            refreshUiState()
+            showFeedbackBanner("Cluster named: $sName")
         }
 
         binding.clusterInfoClick.setOnClickListener {
@@ -170,6 +190,8 @@ class MainActivity : AppCompatActivity() {
                 showClusterSwitchDialog()
             }
         }
+
+        setupDocTypePillListeners()
 
         binding.btnShutter.setOnClickListener {
             onShutterTapped()
@@ -287,12 +309,23 @@ class MainActivity : AppCompatActivity() {
 
         val active = session.activeCluster()
         if (active == null) {
-            binding.tvClusterName.text = "Tap + New to name cluster"
+            binding.tvClusterName.text = "Scan Aadhar first or tap + New"
             binding.tvClusterCount.text = "0 pages"
         } else {
             binding.tvClusterName.text = active.name
             binding.tvClusterCount.text = "${active.pages.size} pages"
         }
+        binding.btnEditClusterName.visibility = if (isManual && active != null) View.VISIBLE else View.GONE
+
+        val sug = pendingSuggestedName
+        if (isManual && !sug.isNullOrBlank() && active != null && active.name != sug) {
+            binding.btnSuggestName.text = "Use: ${sug.take(16)}"
+            binding.btnSuggestName.visibility = View.VISIBLE
+        } else {
+            binding.btnSuggestName.visibility = View.GONE
+        }
+
+        refreshDocTypeStripUi()
 
         val total = session.totalPages()
         binding.tvTotalPagesBadge.text = total.toString()
@@ -424,32 +457,113 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun isPlaceholderClusterName(name: String): Boolean {
+        return name.startsWith("Student #") || name == "New Student"
+    }
+
+    private fun createPendingStudentCluster(): DocumentCluster {
+        val nextNum = session.clusters.count { it.name != "Auto_Index" } + 1
+        val cl = DocumentCluster(
+            id = UUID.randomUUID().toString(),
+            name = "Student #$nextNum",
+            createdAtIso = Instant.now().toString()
+        )
+        session.clusters.add(cl)
+        session.activeClusterId = cl.id
+        pendingSuggestedName = null
+        SessionStore.save(this, session)
+        refreshUiState()
+        return cl
+    }
+
+    private fun applyClusterName(cluster: DocumentCluster, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        cluster.name = clean
+        for (p in cluster.pages) {
+            p.clusterName = clean
+        }
+        SessionStore.save(this, session)
+    }
+
+    private fun setupDocTypePillListeners() {
+        val map = listOf(
+            binding.btnDocAadhar to VerifiedDocType.AADHAR,
+            binding.btnDocSamagra to VerifiedDocType.SAMAGRA,
+            binding.btnDocTc to VerifiedDocType.TC,
+            binding.btnDocMarksheet to VerifiedDocType.MARKSHEET,
+            binding.btnDocOther to VerifiedDocType.OTHER
+        )
+        for ((view, docType) in map) {
+            view.setOnClickListener {
+                val targetPage = findTargetDocPage() ?: return@setOnClickListener
+                targetPage.verifiedDocType = docType
+                SessionStore.save(this, session)
+                refreshDocTypeStripUi()
+                showFeedbackBanner("Label set: ${docType.shortLabel}")
+            }
+        }
+    }
+
+    private fun findTargetDocPage(): CapturedPage? {
+        val active = session.activeCluster()
+        if (active != null && active.pages.isNotEmpty()) {
+            return active.pages.maxByOrNull { it.timestampIso }
+        }
+        return session.lastCapturedPage()
+    }
+
+    private fun refreshDocTypeStripUi() {
+        val target = findTargetDocPage()
+        val selected = target?.verifiedDocType
+        val map = listOf(
+            binding.btnDocAadhar to VerifiedDocType.AADHAR,
+            binding.btnDocSamagra to VerifiedDocType.SAMAGRA,
+            binding.btnDocTc to VerifiedDocType.TC,
+            binding.btnDocMarksheet to VerifiedDocType.MARKSHEET,
+            binding.btnDocOther to VerifiedDocType.OTHER
+        )
+        for ((btn, dtype) in map) {
+            if (selected == dtype) {
+                btn.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ps_emerald)
+                btn.setTextColor(getColor(R.color.ps_bg_dark))
+            } else {
+                btn.backgroundTintList = ContextCompat.getColorStateList(this, R.color.ps_surface_elevated)
+                btn.setTextColor(getColor(R.color.ps_text_secondary))
+            }
+        }
+    }
+
     private fun renameClusterDialog(cluster: DocumentCluster) {
         val input = EditText(this).apply {
-            setText(cluster.name)
-            setSelection(cluster.name.length)
+            setText(if (isPlaceholderClusterName(cluster.name)) "" else cluster.name)
+            hint = "Enter student name..."
+            setSelection(text.length)
             setPadding(44, 32, 44, 24)
         }
-        AlertDialog.Builder(this)
-            .setTitle("Rename Cluster")
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("Edit Student / Cluster Name")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
                 val n = input.text.toString().trim()
                 if (n.isNotEmpty()) {
-                    cluster.name = n
-                    SessionStore.save(this, session)
+                    applyClusterName(cluster, n)
+                    pendingSuggestedName = null
                     refreshUiState()
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        dlg.show()
+        input.requestFocus()
     }
 
     private fun onShutterTapped() {
         if (isCapturing) return
         if (session.mode == CaptureMode.MANUAL_CLUSTER && session.activeCluster() == null) {
-            promptForNewClusterName(captureAfterCreate = true)
-            return
+            // Instant zero-popup start: create placeholder cluster and immediately capture (Aadhar auto-names it!)
+            createPendingStudentCluster()
         }
         performCapture()
     }
@@ -509,16 +623,52 @@ class MainActivity : AppCompatActivity() {
                     timestampIso = Instant.now().toString()
                 )
                 targetCluster.pages.add(captured)
+                lastAnalyzedPageId = captured.id
                 SessionStore.save(this@MainActivity, session)
                 refreshUiState()
 
                 val mb = String.format("%.2f MB", processed.sizeBytes / (1024.0 * 1024.0))
                 val msg = if (processed.sharpnessScore < 14.0) {
-                    "Saved (${processed.width}x${processed.height}, $mb) · Low sharpness, check preview"
+                    "Saved ($mb) · Scanning OCR..."
                 } else {
-                    "Saved · ${processed.width}x${processed.height} · $mb · Q${processed.jpegQuality}"
+                    "Saved · $mb · Classifying..."
                 }
                 showFeedbackBanner(msg)
+
+                // Run lightweight ML Kit OCR + ONNX Classification + Student Name suggestion without blocking shutter!
+                lifecycleScope.launch {
+                    val analysis = withContext(Dispatchers.Default) {
+                        SmartDocClassifier.analyzeCapturedFile(
+                            this@MainActivity,
+                            processed.outputFile,
+                            "${targetCluster.name}_page_$pageNum.jpg"
+                        )
+                    }
+                    captured.mlPredictedDocType = analysis.docType
+                    captured.mlConfidencePct = analysis.confidencePct
+                    captured.suggestedStudentName = analysis.suggestedStudentName
+                    // Set green suggestion unless user already clicked an override pill while OCR ran
+                    if (captured.verifiedDocType == VerifiedDocType.OTHER) {
+                        captured.verifiedDocType = analysis.docType
+                    }
+
+                    val sName = analysis.suggestedStudentName
+                    var autoNamedMsg = ""
+                    if (session.mode == CaptureMode.MANUAL_CLUSTER && !sName.isNullOrBlank()) {
+                        if (isPlaceholderClusterName(targetCluster.name)) {
+                            applyClusterName(targetCluster, sName)
+                            pendingSuggestedName = null
+                            autoNamedMsg = " · Cluster: $sName"
+                        } else if (!targetCluster.name.equals(sName, ignoreCase = true)) {
+                            pendingSuggestedName = sName
+                        }
+                    }
+
+                    SessionStore.save(this@MainActivity, session)
+                    refreshUiState()
+                    val confStr = if (analysis.confidencePct > 0.0) " (${analysis.confidencePct.toInt()}%)" else ""
+                    showFeedbackBanner("${captured.verifiedDocType.shortLabel}$confStr$autoNamedMsg")
+                }
             } catch (exc: Exception) {
                 tempCandidates.forEach { it.delete() }
                 Toast.makeText(this@MainActivity, "Capture failed: ${exc.message}", Toast.LENGTH_SHORT).show()

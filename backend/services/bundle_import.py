@@ -16,6 +16,26 @@ from backend.services.import_service import import_local_file_to_batch
 from backend.services.sequence_service import extract_source_timestamp, normalize_iso_utc
 
 
+_ANDROID_LABEL_TO_CORE: dict[str, tuple[str, str]] = {
+    "aadhar": ("identity_document", "Aadhar"),
+    "aadhaar": ("identity_document", "Aadhar"),
+    "identity_document": ("identity_document", "Aadhar"),
+    "tc": ("transfer_certificate", "TC"),
+    "transfer_certificate": ("transfer_certificate", "TC"),
+    "samagra": ("samagra_id", "Samagra"),
+    "samagra_id": ("samagra_id", "Samagra"),
+    "marksheet": ("marksheet", "Marksheet"),
+    "other": ("other", "Other"),
+}
+
+
+def _map_verified_label(raw: str | None) -> tuple[str, str] | None:
+    cleaned = (raw or "").strip().lower()
+    if not cleaned:
+        return None
+    return _ANDROID_LABEL_TO_CORE.get(cleaned)
+
+
 def import_bundle_zip_to_batch(
     conn: sqlite3.Connection,
     *,
@@ -67,7 +87,7 @@ def import_bundle_zip_to_batch(
             if manifest.get("app") == "paperseek-android":
                 mode = manifest.get("mode", "auto_index")
                 clusters = manifest.get("clusters", [])
-                staged_entries: list[tuple[str, int, str, Path, str]] = []
+                staged_entries: list[tuple[str, int, str, Path, str, tuple[str, str] | None]] = []
                 idx_counter = 0
                 for cl in clusters:
                     cluster_name = (cl.get("name") or "").strip() if mode == "manual_cluster" else ""
@@ -87,12 +107,19 @@ def import_bundle_zip_to_batch(
                         )
                         raw_ts = str(pg.get("timestamp_iso") or "").strip()
                         sort_ts = normalize_iso_utc(raw_ts) if raw_ts else extract_source_timestamp(img_path)
-                        staged_entries.append((sort_ts, idx_counter, cluster_name, img_path, display_name))
+                        verified_lbl = _map_verified_label(
+                            pg.get("verified_doc_type")
+                            or pg.get("prelabeled_doc_type")
+                            or pg.get("doc_type")
+                        )
+                        staged_entries.append(
+                            (sort_ts, idx_counter, cluster_name, img_path, display_name, verified_lbl)
+                        )
                         idx_counter += 1
 
                 # Retain exact chronological capture sequence
                 staged_entries.sort(key=lambda item: (item[0], item[1]))
-                for sort_ts, _idx, cluster_name, img_path, display_name in staged_entries:
+                for sort_ts, _idx, cluster_name, img_path, display_name, verified_lbl in staged_entries:
                     res = import_local_file_to_batch(
                         conn,
                         project_id=project_id,
@@ -102,11 +129,27 @@ def import_bundle_zip_to_batch(
                         source_timestamp=sort_ts,
                         cfg=cfg,
                     )
-                    if res.document_id and cluster_name:
-                        conn.execute(
-                            "UPDATE documents SET manual_cluster_name = ? WHERE id = ?",
-                            (cluster_name, res.document_id),
-                        )
+                    if res.document_id:
+                        if cluster_name:
+                            conn.execute(
+                                "UPDATE documents SET manual_cluster_name = ? WHERE id = ?",
+                                (cluster_name, res.document_id),
+                            )
+                        if verified_lbl is not None:
+                            core_dt, exp_dt = verified_lbl
+                            conn.execute(
+                                """
+                                UPDATE documents
+                                SET doc_type = ?,
+                                    doc_type_confidence = 1.0,
+                                    experimental_doc_type = ?,
+                                    experimental_confidence = 100.0,
+                                    doc_type_locked = 1,
+                                    doc_type_source = 'android_user'
+                                WHERE id = ?
+                                """,
+                                (core_dt, exp_dt, res.document_id),
+                            )
                     results.append(res)
                 return results
 

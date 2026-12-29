@@ -120,6 +120,10 @@ object BundleExporter {
                             put("sharpness_score", pg.sharpnessScore)
                             put("jpeg_quality", pg.jpegQuality)
                             put("timestamp_iso", pg.timestampIso)
+                            put("verified_doc_type", pg.verifiedDocType.wireName)
+                            put("doc_type_locked", true)
+                            put("ml_predicted_doc_type", pg.mlPredictedDocType.wireName)
+                            put("ml_confidence_pct", pg.mlConfidencePct)
                         }
                     )
                 }

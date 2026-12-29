@@ -423,7 +423,7 @@ def get_project_clusters_data(
         """
         SELECT
             cm.cluster_id, cm.document_id, cm.page_id, cm.match_signals, cm.confidence,
-            p.page_number, p.doc_type, p.sequence_number, p.sequence_code, p.source_timestamp,
+            p.page_number, p.doc_type, p.experimental_doc_type, p.sequence_number, p.sequence_code, p.source_timestamp,
             d.original_filename,
             b.name AS batch_name
         FROM cluster_members cm
@@ -448,6 +448,7 @@ def get_project_clusters_data(
                 "page_id": mr["page_id"],
                 "page_number": mr["page_number"],
                 "doc_type": mr["doc_type"],
+                "experimental_doc_type": str(mr["experimental_doc_type"] or ""),
                 "sequence_number": int(mr["sequence_number"] or 0),
                 "sequence_code": str(mr["sequence_code"] or ""),
                 "source_timestamp": str(mr["source_timestamp"] or ""),
@@ -480,6 +481,19 @@ def get_project_clusters_data(
         else:
             matched_ids = []
 
+        checklist = {"Aadhar": False, "TC": False, "Marksheet": False, "Samagra": False}
+        for m in mems:
+            edt = (m.get("experimental_doc_type") or "").strip().lower()
+            cdt = (m.get("doc_type") or "").strip().lower()
+            if edt == "aadhar" or cdt == "identity_document":
+                checklist["Aadhar"] = True
+            elif edt == "tc" or cdt == "transfer_certificate":
+                checklist["TC"] = True
+            elif edt == "marksheet" or cdt == "marksheet":
+                checklist["Marksheet"] = True
+            elif edt == "samagra" or cdt == "samagra_id":
+                checklist["Samagra"] = True
+
         student_clusters.append(
             {
                 "id": cr["id"],
@@ -492,6 +506,7 @@ def get_project_clusters_data(
                 "needs_verification": bool(cr["needs_verification"]),
                 "page_count": len(mems),
                 "matched_page_ids": matched_ids,
+                "doc_checklist": checklist,
                 "members": mems,
             }
         )

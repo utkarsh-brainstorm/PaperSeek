@@ -66,6 +66,8 @@ class DocumentOut(BaseModel):
     doc_type_confidence: float
     experimental_doc_type: str = ""
     experimental_confidence: float = 0.0
+    doc_type_locked: bool = False
+    doc_type_source: str = "auto"
     status: str
     error_message: str
     needs_review: bool
@@ -245,6 +247,17 @@ class ExperimentalRunRequest(BaseModel):
     batch_id: str | None = None
     run_classifier: bool = True
     run_extractor: bool = True
+
+
+class DataExtractRequest(BaseModel):
+    preset: str = Field(min_length=1, max_length=64)
+    project_id: str | None = None
+    batch_id: str | None = None
+    columns: list[str] = Field(default_factory=list)
+    filter_groups: list[dict[str, Any]] = Field(default_factory=list)
+    sort_col: str = ""
+    sort_dir: str = "ASC"
+    limit: int = Field(default=500, ge=1, le=5000)
 
 
 class ModelSetupRequest(BaseModel):

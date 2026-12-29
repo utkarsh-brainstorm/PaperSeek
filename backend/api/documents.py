@@ -68,6 +68,8 @@ def _row_to_doc(row) -> DocumentOut:
         doc_type_confidence=row["doc_type_confidence"],
         experimental_doc_type=row["experimental_doc_type"] if "experimental_doc_type" in keys else "",
         experimental_confidence=float(row["experimental_confidence"] or 0.0) if "experimental_confidence" in keys else 0.0,
+        doc_type_locked=bool(row["doc_type_locked"]) if "doc_type_locked" in keys else False,
+        doc_type_source=str(row["doc_type_source"] or "auto") if "doc_type_source" in keys else "auto",
         status=row["status"],
         error_message=row["error_message"],
         needs_review=bool(row["needs_review"]),

@@ -2,6 +2,8 @@ import type {
   AppSettings,
   Batch,
   DashboardData,
+  DataExtractPreset,
+  DataExtractPreviewResponse,
   DbTableInfo,
   DbTableSchemaResponse,
   DocumentDetail,
@@ -20,6 +22,7 @@ import type {
   SnapshotInspectResponse,
   SqlQueryResponse,
   StorageBreakdown,
+  VisualFilterGroup,
 } from '../types';
 
 declare global {
@@ -29,6 +32,7 @@ declare global {
         pick_files?: () => Promise<string[]>;
         pick_folder?: () => Promise<string[]>;
         pick_snapshot_zip?: () => Promise<string[]>;
+        open_new_window?: (winId: string, title?: string, initialView?: string) => Promise<boolean>;
       };
     };
   }
@@ -302,4 +306,47 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+
+  // Beginner-Friendly Data Extraction
+  getDataExtractPresets: () =>
+    req<{
+      presets: DataExtractPreset[];
+      projects: Array<{ id: string; name: string }>;
+      batches: Array<{ id: string; project_id: string; name: string }>;
+    }>('/api/advanced/data-extract/presets'),
+  previewDataExtract: (payload: {
+    preset: string;
+    project_id?: string | null;
+    batch_id?: string | null;
+    columns: string[];
+    filter_groups: VisualFilterGroup[];
+    sort_col?: string;
+    sort_dir?: 'ASC' | 'DESC';
+    limit?: number;
+  }) =>
+    req<DataExtractPreviewResponse>('/api/advanced/data-extract/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  exportDataExtractCsv: async (payload: {
+    preset: string;
+    project_id?: string | null;
+    batch_id?: string | null;
+    columns: string[];
+    filter_groups: VisualFilterGroup[];
+    sort_col?: string;
+    sort_dir?: 'ASC' | 'DESC';
+    limit?: number;
+  }): Promise<Blob> => {
+    const res = await fetch('/api/advanced/data-extract/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error(`CSV export failed (${res.status})`);
+    }
+    return res.blob();
+  },
 };

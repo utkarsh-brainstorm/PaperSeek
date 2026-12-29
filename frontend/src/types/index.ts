@@ -40,6 +40,8 @@ export interface DocumentItem {
   doc_type_confidence: number;
   experimental_doc_type?: string;
   experimental_confidence?: number;
+  doc_type_locked?: boolean;
+  doc_type_source?: string;
   status: string;
   error_message: string;
   needs_review: boolean;
@@ -286,6 +288,12 @@ export interface StudentCluster {
   needs_verification: boolean;
   page_count: number;
   matched_page_ids?: string[];
+  doc_checklist?: {
+    Aadhar: boolean;
+    TC: boolean;
+    Marksheet: boolean;
+    Samagra: boolean;
+  };
   members: ClusterMember[];
 }
 
@@ -328,8 +336,68 @@ export type ActiveView =
   | 'batch'
   | 'clusters'
   | 'queue'
+  | 'extract'
   | 'advanced'
   | 'settings';
+
+export interface VisualConditionItem {
+  _type: 'condition';
+  id: string;
+  joiner: 'AND' | 'OR';
+  field: string;
+  operator: string;
+  value: string;
+  value2: string;
+  rhs_type: 'value' | 'column';
+}
+
+export interface VisualFilterGroup {
+  _type: 'group';
+  id: string;
+  joiner: 'AND' | 'OR';
+  items: Array<VisualConditionItem | VisualFilterGroup>;
+}
+
+export interface DataExtractColumn {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | string;
+  operators: string[];
+  default_selected: boolean;
+}
+
+export interface DataExtractPreset {
+  id: string;
+  label: string;
+  description: string;
+  columns: DataExtractColumn[];
+}
+
+export interface DataExtractPreviewResponse {
+  preset: string;
+  columns: string[];
+  column_keys: string[];
+  rows: unknown[][];
+  row_count: number;
+  truncated: boolean;
+  generated_sql: string;
+}
+
+export interface WorkspaceTab {
+  id: string;
+  title: string;
+  activeView: ActiveView;
+  selectedProjectId: string | null;
+  selectedBatchId: string | null;
+  searchScopeProjectId: string | null;
+  searchScopeBatchId: string | null;
+  clusterFocus: {
+    tab: 'students' | 'types';
+    clusterId?: string | null;
+    docType?: string | null;
+    query?: string;
+  } | null;
+}
 
 export interface DbColumnInfo {
   cid: number;
@@ -387,6 +455,7 @@ export interface ExperimentalMlInfo {
 export interface ExperimentalRunResponse {
   processed_pages: number;
   classified: number;
+  skipped_prelabeled?: number;
   aadhar_records_upserted: number;
   samagra_members_upserted: number;
 }

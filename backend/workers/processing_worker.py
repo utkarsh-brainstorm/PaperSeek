@@ -247,6 +247,10 @@ class ProcessingWorker:
                     d.file_path, d.original_filename, d.file_ext,
                     COALESCE(d.source_timestamp, '') AS source_timestamp,
                     COALESCE(d.manual_cluster_name, '') AS manual_cluster_name,
+                    COALESCE(d.doc_type_locked, 0) AS doc_type_locked,
+                    COALESCE(d.doc_type, 'other') AS pre_doc_type,
+                    COALESCE(d.experimental_doc_type, '') AS pre_exp_doc_type,
+                    COALESCE(d.doc_type_source, 'auto') AS doc_type_source,
                     p.name AS project_name,
                     p.folder_name AS project_folder,
                     b.name AS batch_name,
@@ -525,7 +529,18 @@ class ProcessingWorker:
                 effective_text = ocr_out.text
                 norm_text = normalize_text(effective_text)
                 texts.append(effective_text)
-                page_doc_type, page_doc_conf = classify_document(effective_text, orig_filename)
+                is_locked = bool(job.get("doc_type_locked"))
+                if is_locked:
+                    page_doc_type = str(job.get("pre_doc_type") or "other")
+                    page_doc_conf = 1.0
+                    pre_exp_label = str(job.get("pre_exp_doc_type") or "")
+                    pre_exp_conf = 100.0 if pre_exp_label else 0.0
+                    dt_source = str(job.get("doc_type_source") or "android_user")
+                else:
+                    page_doc_type, page_doc_conf = classify_document(effective_text, orig_filename)
+                    pre_exp_label = ""
+                    pre_exp_conf = 0.0
+                    dt_source = "auto"
 
                 conn.execute(
                     """
@@ -534,9 +549,11 @@ class ProcessingWorker:
                         image_path, thumbnail_path, width, height, image_hash,
                         blur_score, brightness_score, quality_flags, ocr_status,
                         doc_type, doc_type_confidence,
+                        experimental_doc_type, experimental_confidence,
+                        doc_type_locked, doc_type_source,
                         source_timestamp, sequence_number, sequence_code,
                         created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         prep.page_id,
@@ -554,6 +571,10 @@ class ProcessingWorker:
                         json.dumps(page_flags),
                         page_doc_type,
                         page_doc_conf,
+                        pre_exp_label,
+                        pre_exp_conf,
+                        1 if is_locked else 0,
+                        dt_source,
                         doc_ts,
                         pg_seq_num,
                         pg_seq_code,
@@ -617,9 +638,9 @@ class ProcessingWorker:
 
                 upsert_page_fts(conn, prep.page_id)
 
-                # Experimental CPU ONNX Classifier & Structured Extractor (opt-in)
-                exp_label = ""
-                if self.cfg.enable_experimental_classifier and effective_text.strip():
+                # Experimental CPU ONNX Classifier & Structured Extractor (never re-classify locked docs)
+                exp_label = pre_exp_label if is_locked else ""
+                if not is_locked and self.cfg.enable_experimental_classifier and effective_text.strip():
                     try:
                         pred = self.exp_classifier.predict(effective_text, filename=orig_filename)
                         if pred is not None:
@@ -640,7 +661,7 @@ class ProcessingWorker:
                     except Exception as exc:
                         logger.warning("Experimental classifier skipped on page %s: %s", prep.page_id, exc)
 
-                if self.cfg.enable_experimental_extractor and effective_text.strip():
+                if (self.cfg.enable_experimental_extractor or is_locked) and effective_text.strip():
                     try:
                         target_type = exp_label
                         if not target_type:
@@ -764,7 +785,11 @@ class ProcessingWorker:
 
         ts_done = utc_now()
         full_doc_text = "\n".join(combined_texts)
-        doc_type, doc_type_conf = classify_document(full_doc_text, job["original_filename"])
+        if job.get("doc_type_locked"):
+            doc_type = str(job.get("pre_doc_type") or "other")
+            doc_type_conf = 1.0
+        else:
+            doc_type, doc_type_conf = classify_document(full_doc_text, job["original_filename"])
 
         with db_session(cfg=self.cfg) as conn:
             conn.execute(

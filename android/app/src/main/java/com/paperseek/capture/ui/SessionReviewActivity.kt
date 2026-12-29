@@ -20,6 +20,7 @@ import com.paperseek.capture.model.CaptureSession
 import com.paperseek.capture.model.CapturedPage
 import com.paperseek.capture.model.DocumentCluster
 import com.paperseek.capture.model.SessionStore
+import com.paperseek.capture.model.VerifiedDocType
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -168,6 +169,19 @@ class SessionReviewActivity : AppCompatActivity() {
 
             val mb = String.format("%.1fMB", pg.sizeBytes / (1024.0 * 1024.0))
             holder.b.tvPageMeta.text = "#${pg.pageNumber} · $mb · Q${pg.jpegQuality}"
+            holder.b.tvPageDocType.text = pg.verifiedDocType.shortLabel
+            holder.b.tvPageDocType.setOnClickListener {
+                val allTypes = VerifiedDocType.entries.toTypedArray()
+                val labels = allTypes.map { it.shortLabel }.toTypedArray()
+                AlertDialog.Builder(this@SessionReviewActivity)
+                    .setTitle("Document Type (#${pg.pageNumber})")
+                    .setItems(labels) { _, which ->
+                        pg.verifiedDocType = allTypes[which]
+                        SessionStore.save(this@SessionReviewActivity, session)
+                        notifyItemChanged(holder.bindingAdapterPosition)
+                    }
+                    .show()
+            }
 
             holder.b.ivPageThumb.setOnClickListener {
                 showFullPagePreview(pg)

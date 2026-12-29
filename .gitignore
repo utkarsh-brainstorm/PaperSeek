@@ -24,6 +24,8 @@ android/app/build/
 android/dist/
 android/local.properties
 /models/
+android/app/src/main/assets/*.onnx
+android/app/src/main/assets/*_meta.json
 ml_pipeline/artifacts/
 *.onnx
 *.pt

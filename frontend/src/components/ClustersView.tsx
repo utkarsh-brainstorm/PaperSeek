@@ -317,6 +317,31 @@ export const ClustersView: React.FC<ClustersViewProps> = ({
                           {cl.mother_name && <span>Mother: {cl.mother_name}</span>}
                           {cl.date_of_birth && <span>DOB: {cl.date_of_birth}</span>}
                         </div>
+                        {cl.doc_checklist && (
+                          <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                            {(['Aadhar', 'TC', 'Marksheet', 'Samagra'] as const).map((docKey) => {
+                              const present = Boolean(cl.doc_checklist?.[docKey]);
+                              return (
+                                <span
+                                  key={docKey}
+                                  title={`${docKey}: ${present ? 'Present' : 'Missing'}`}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                                    present
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900'
+                                      : 'bg-zinc-50 text-zinc-400 border-zinc-200 dark:bg-zinc-950 dark:text-zinc-600 dark:border-zinc-800'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      present ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-700'
+                                    }`}
+                                  />
+                                  {docKey}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">

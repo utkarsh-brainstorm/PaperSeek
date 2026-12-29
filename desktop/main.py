@@ -7,6 +7,8 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
+from typing import Any
+import uuid
 
 # Ensure project root is on sys.path
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -46,13 +48,25 @@ def _wait_for_server(url: str, timeout: float = 15.0) -> bool:
 
 
 class DesktopBridge:
-    """JS-accessible pywebview bridge for native OS file and folder pickers."""
+    """JS-accessible pywebview bridge for native OS file/folder pickers and multi-window launching."""
+
+    _window_creator: Any = None
 
     def __init__(self) -> None:
         self._window: webview.Window | None = None
 
+    @classmethod
+    def set_window_creator(cls, fn: Any) -> None:
+        cls._window_creator = fn
+
     def attach(self, window: webview.Window) -> None:
         self._window = window
+
+    def open_new_window(self, win_id: str = "", title: str = "PaperSeek", initial_view: str = "") -> bool:
+        if callable(self._window_creator):
+            self._window_creator(win_id, title, initial_view)
+            return True
+        return False
 
     def pick_files(self) -> list[str]:
         if not self._window:
@@ -114,22 +128,49 @@ def run_desktop() -> None:
     webview_storage = settings.cache_dir / "webview"
     webview_storage.mkdir(parents=True, exist_ok=True)
 
+    _active_windows: set[webview.Window] = set()
+
+    def _register_window(win: webview.Window, win_bridge: DesktopBridge) -> None:
+        _active_windows.add(win)
+        win_bridge.attach(win)
+
+        def _on_closed() -> None:
+            _active_windows.discard(win)
+            if len(_active_windows) == 0:
+                server.should_exit = True
+
+        win.events.closed += _on_closed
+
+    def _create_secondary_window(win_id: str = "", title: str = "PaperSeek", initial_view: str = "") -> None:
+        wid = (win_id or str(uuid.uuid4())[:8]).strip()
+        qs = f"?window_id={wid}"
+        if initial_view:
+            qs += f"&view={initial_view}"
+        sub_bridge = DesktopBridge()
+        sub_win = webview.create_window(
+            title=title or f"PaperSeek — Window {wid}",
+            url=f"{base_url}/{qs}",
+            width=1280,
+            height=840,
+            min_size=(920, 600),
+            text_select=True,
+            js_api=sub_bridge,
+        )
+        _register_window(sub_win, sub_bridge)
+
+    DesktopBridge.set_window_creator(_create_secondary_window)
+
     bridge = DesktopBridge()
     window = webview.create_window(
         title="PaperSeek — Intelligent Local Document Search",
-        url=base_url,
+        url=f"{base_url}/?window_id=main",
         width=1360,
         height=880,
         min_size=(960, 640),
         text_select=True,
         js_api=bridge,
     )
-    bridge.attach(window)
-
-    def on_closed() -> None:
-        server.should_exit = True
-
-    window.events.closed += on_closed
+    _register_window(window, bridge)
 
     def _apply_qt_hooks() -> None:
         icon_path = settings.root_dir / "desktop" / "assets" / "paperseek_256.png"

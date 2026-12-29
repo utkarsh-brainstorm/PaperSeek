@@ -7,6 +7,23 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 
+enum class VerifiedDocType(val wireName: String, val shortLabel: String) {
+    AADHAR("Aadhar", "Aadhar"),
+    SAMAGRA("Samagra", "Samagra"),
+    TC("TC", "TC"),
+    MARKSHEET("Marksheet", "Marksheet"),
+    OTHER("Other", "Other");
+
+    companion object {
+        fun fromWire(value: String?): VerifiedDocType {
+            val cleaned = value?.trim()?.lowercase() ?: return OTHER
+            return entries.firstOrNull {
+                it.wireName.lowercase() == cleaned || it.shortLabel.lowercase() == cleaned
+            } ?: OTHER
+        }
+    }
+}
+
 enum class CaptureMode(val wireName: String) {
     MANUAL_CLUSTER("manual_cluster"),
     AUTO_INDEX("auto_index");
@@ -21,7 +38,7 @@ enum class CaptureMode(val wireName: String) {
 data class CapturedPage(
     val id: String,
     val clusterId: String,
-    val clusterName: String,
+    var clusterName: String,
     val pageNumber: Int,
     val filePath: String,
     val width: Int,
@@ -29,7 +46,11 @@ data class CapturedPage(
     val sizeBytes: Long,
     val sharpnessScore: Double,
     val jpegQuality: Int,
-    val timestampIso: String
+    val timestampIso: String,
+    var verifiedDocType: VerifiedDocType = VerifiedDocType.OTHER,
+    var mlPredictedDocType: VerifiedDocType = VerifiedDocType.OTHER,
+    var mlConfidencePct: Double = 0.0,
+    var suggestedStudentName: String? = null
 )
 
 data class DocumentCluster(
@@ -95,7 +116,11 @@ object SessionStore {
                             sizeBytes = pObj.getLong("size_bytes"),
                             sharpnessScore = pObj.getDouble("sharpness_score"),
                             jpegQuality = pObj.optInt("jpeg_quality", 88),
-                            timestampIso = pObj.getString("timestamp_iso")
+                            timestampIso = pObj.getString("timestamp_iso"),
+                            verifiedDocType = VerifiedDocType.fromWire(pObj.optString("verified_doc_type", "Other")),
+                            mlPredictedDocType = VerifiedDocType.fromWire(pObj.optString("ml_predicted_doc_type", "Other")),
+                            mlConfidencePct = pObj.optDouble("ml_confidence_pct", 0.0),
+                            suggestedStudentName = pObj.optString("suggested_student_name", "").ifBlank { null }
                         )
                     )
                 }
@@ -145,6 +170,10 @@ object SessionStore {
                                 put("sharpness_score", pg.sharpnessScore)
                                 put("jpeg_quality", pg.jpegQuality)
                                 put("timestamp_iso", pg.timestampIso)
+                                put("verified_doc_type", pg.verifiedDocType.wireName)
+                                put("ml_predicted_doc_type", pg.mlPredictedDocType.wireName)
+                                put("ml_confidence_pct", pg.mlConfidencePct)
+                                put("suggested_student_name", pg.suggestedStudentName ?: "")
                             }
                         )
                     }
