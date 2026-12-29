@@ -296,6 +296,8 @@ def _default_app_settings() -> dict[str, Any]:
         "use_gpu": settings.use_gpu,
         "enable_preprocessing": settings.enable_preprocessing,
         "enable_clustering": settings.enable_clustering,
+        "enable_experimental_classifier": settings.enable_experimental_classifier,
+        "enable_experimental_extractor": settings.enable_experimental_extractor,
         "render_dpi": settings.render_dpi,
         "theme": "light",
         "vlm_enabled": settings.vlm_enabled,
@@ -347,6 +349,8 @@ def update_settings(payload: SettingsUpdate, request: Request) -> dict[str, Any]
     settings.use_gpu = bool(eff["use_gpu"])
     settings.enable_preprocessing = bool(eff["enable_preprocessing"])
     settings.enable_clustering = bool(eff.get("enable_clustering", False))
+    settings.enable_experimental_classifier = bool(eff.get("enable_experimental_classifier", False))
+    settings.enable_experimental_extractor = bool(eff.get("enable_experimental_extractor", False))
     settings.render_dpi = int(eff["render_dpi"])
     settings.vlm_enabled = bool(eff["vlm_enabled"])
     settings.vlm_endpoint = str(eff["vlm_endpoint"])

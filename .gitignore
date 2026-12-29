@@ -23,3 +23,12 @@ android/.kotlin/
 android/app/build/
 android/dist/
 android/local.properties
+/models/
+ml_pipeline/artifacts/
+*.onnx
+*.pt
+*.pth
+*.xgb
+*.ckpt
+*.pkl
+*.joblib

@@ -38,6 +38,8 @@ export interface DocumentItem {
   page_count: number;
   doc_type: string;
   doc_type_confidence: number;
+  experimental_doc_type?: string;
+  experimental_confidence?: number;
   status: string;
   error_message: string;
   needs_review: boolean;
@@ -114,6 +116,8 @@ export interface DocumentDetail {
   document: DocumentItem;
   project_name: string;
   batch_name: string;
+  student_cluster_id?: string | null;
+  student_cluster_name?: string | null;
   pages: PageDetail[];
   entities: EntityItem[];
   associations: DocumentAssociation[];
@@ -306,6 +310,8 @@ export interface AppSettings {
   use_gpu: boolean;
   enable_preprocessing: boolean;
   enable_clustering: boolean;
+  enable_experimental_classifier?: boolean;
+  enable_experimental_extractor?: boolean;
   render_dpi: number;
   theme: 'light' | 'dark';
   vlm_enabled: boolean;
@@ -315,7 +321,75 @@ export interface AppSettings {
   hardware_profile?: HardwareProfile;
 }
 
-export type ActiveView = 'search' | 'dashboard' | 'project' | 'batch' | 'clusters' | 'queue' | 'settings';
+export type ActiveView =
+  | 'search'
+  | 'dashboard'
+  | 'project'
+  | 'batch'
+  | 'clusters'
+  | 'queue'
+  | 'advanced'
+  | 'settings';
+
+export interface DbColumnInfo {
+  cid: number;
+  name: string;
+  type: string;
+  notnull: boolean;
+  pk: boolean;
+  default: string | null;
+}
+
+export interface DbTableInfo {
+  name: string;
+  type: string;
+  row_count: number | null;
+  column_count: number;
+  columns: DbColumnInfo[];
+  create_sql: string;
+}
+
+export interface DbTableSchemaResponse {
+  name: string;
+  type: string;
+  create_sql: string;
+  columns: { cid: number; name: string; type: string; notnull: number; dflt_value: string | null; pk: number }[];
+  indexes: Record<string, any>[];
+  preview: SqlQueryResponse;
+}
+
+export interface SqlQueryResponse {
+  columns: string[];
+  rows: any[][];
+  row_count: number;
+  truncated: boolean;
+  limit: number;
+}
+
+export interface ExperimentalMlInfo {
+  disclaimer: string;
+  enabled_classifier: boolean;
+  enabled_extractor: boolean;
+  experimental_models_dir: string;
+  classifier_ready: boolean;
+  extractor_ready: { aadhar_onnx: boolean; samagra_onnx: boolean };
+  classifier_meta: Record<string, any>;
+  extractor_meta: Record<string, any>;
+  training_report: Record<string, any>;
+  db_stats: {
+    experimental_predictions_by_label: Record<string, number>;
+    extracted_aadhar_records: number;
+    extracted_samagra_members: number;
+    extracted_samagra_students: number;
+  };
+}
+
+export interface ExperimentalRunResponse {
+  processed_pages: number;
+  classified: number;
+  aadhar_records_upserted: number;
+  samagra_members_upserted: number;
+}
 
 export interface OcrModelInfo {
   id: string;

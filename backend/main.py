@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.api import batches, documents, processing, projects, search
+from backend.api import advanced, batches, documents, processing, projects, search
 from backend.api.processing import load_effective_settings
 from backend.core.config import settings
 from backend.core.database import db_session, init_db
@@ -33,6 +33,8 @@ def _apply_saved_settings() -> None:
         settings.use_gpu = bool(eff["use_gpu"])
         settings.enable_preprocessing = bool(eff["enable_preprocessing"])
         settings.enable_clustering = bool(eff.get("enable_clustering", False))
+        settings.enable_experimental_classifier = bool(eff.get("enable_experimental_classifier", False))
+        settings.enable_experimental_extractor = bool(eff.get("enable_experimental_extractor", False))
         settings.render_dpi = int(eff["render_dpi"])
         settings.vlm_enabled = bool(eff["vlm_enabled"])
         settings.vlm_endpoint = str(eff["vlm_endpoint"])
@@ -74,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(documents.router)
     app.include_router(search.router)
     app.include_router(processing.router)
+    app.include_router(advanced.router)
 
     dist_dir = settings.frontend_dist_dir
     if dist_dir.exists():

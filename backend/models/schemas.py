@@ -64,6 +64,8 @@ class DocumentOut(BaseModel):
     page_count: int
     doc_type: str
     doc_type_confidence: float
+    experimental_doc_type: str = ""
+    experimental_confidence: float = 0.0
     status: str
     error_message: str
     needs_review: bool
@@ -142,6 +144,8 @@ class DocumentDetailOut(BaseModel):
     document: DocumentOut
     project_name: str
     batch_name: str
+    student_cluster_id: str | None = None
+    student_cluster_name: str | None = None
     pages: list[PageDetailOut]
     entities: list[EntityOut]
     associations: list[dict[str, Any]] = []
@@ -222,11 +226,25 @@ class SettingsUpdate(BaseModel):
     use_gpu: bool | None = None
     enable_preprocessing: bool | None = None
     enable_clustering: bool | None = None
+    enable_experimental_classifier: bool | None = None
+    enable_experimental_extractor: bool | None = None
     render_dpi: int | None = Field(default=None, ge=100, le=400)
     theme: str | None = None
     vlm_enabled: bool | None = None
     vlm_endpoint: str | None = None
     vlm_model: str | None = None
+
+
+class SqlQueryRequest(BaseModel):
+    sql: str = Field(min_length=1, max_length=20000)
+    limit: int = Field(default=500, ge=1, le=5000)
+
+
+class ExperimentalRunRequest(BaseModel):
+    project_id: str | None = None
+    batch_id: str | None = None
+    run_classifier: bool = True
+    run_extractor: bool = True
 
 
 class ModelSetupRequest(BaseModel):

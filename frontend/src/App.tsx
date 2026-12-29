@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { AdvancedView } from './components/AdvancedView';
 import { ClustersView } from './components/ClustersView';
 import { DashboardView } from './components/DashboardView';
 import { DocumentPreviewModal } from './components/DocumentPreviewModal';
@@ -338,6 +339,8 @@ export function App() {
           />
         )}
 
+        {activeView === 'advanced' && <AdvancedView projects={projects} />}
+
         {activeView === 'settings' && <SettingsView onThemeChange={setTheme} />}
       </main>
 
@@ -349,6 +352,13 @@ export function App() {
           highlightQuery={previewDoc.query}
           onClose={() => setPreviewDoc(null)}
           onChanged={refreshAllCurrent}
+          onOpenCluster={(projectId, target) => {
+            setSelectedProjectId(projectId);
+            setSelectedBatchId(null);
+            loadProjectBatches(projectId);
+            setClusterFocus(target);
+            setActiveView('clusters');
+          }}
         />
       )}
 

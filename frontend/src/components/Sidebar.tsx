@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Database,
   FolderKanban,
   LayoutDashboard,
   Layers,
@@ -125,6 +126,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {failedCount}
             </span>
           ) : null
+        )}
+        {navBtn(
+          activeView === 'advanced',
+          <Database className="w-4 h-4 shrink-0" />,
+          'Advanced Mode',
+          () => onNavigate('advanced')
         )}
       </div>
 

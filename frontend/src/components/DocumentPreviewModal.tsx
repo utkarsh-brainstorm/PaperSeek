@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  Users,
   X,
   ZoomIn,
   ZoomOut,
@@ -30,6 +31,10 @@ interface DocumentPreviewModalProps {
   onClose: () => void;
   onDeleted?: (documentId: string) => void;
   onChanged?: () => void;
+  onOpenCluster?: (
+    projectId: string,
+    target: { tab: 'students' | 'types'; clusterId?: string | null; docType?: string | null }
+  ) => void;
 }
 
 function escapeHtml(str: string): string {
@@ -63,12 +68,16 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   onClose,
   onDeleted,
   onChanged,
+  onOpenCluster,
 }) => {
   const [detail, setDetail] = useState<DocumentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pageIndex, setPageIndex] = useState(Math.max(0, initialPage - 1));
   const [zoom, setZoom] = useState(1);
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartZoomRef = useRef<number>(1);
+  const viewerScrollRef = useRef<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'ocr' | 'entities'>('ocr');
 
   const [inDocQuery, setInDocQuery] = useState(highlightQuery);
@@ -204,12 +213,35 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                       {currentPage?.sequence_code || detail.document.sequence_code}
                     </code>
                   )}
+                  {detail.document.experimental_doc_type && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 font-medium text-[10px]">
+                      Exp: {detail.document.experimental_doc_type} (
+                      {Math.round(detail.document.experimental_confidence || 0)}%)
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {detail?.student_cluster_id && detail?.student_cluster_name && onOpenCluster && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenCluster(detail.document.project_id, {
+                    tab: 'students',
+                    clusterId: detail.student_cluster_id,
+                  });
+                  onClose();
+                }}
+                title={`Go to student cluster: ${detail.student_cluster_name}`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-900 dark:hover:bg-blue-900/60 transition-colors"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span className="truncate max-w-[150px]">{detail.student_cluster_name}</span>
+              </button>
+            )}
             {currentPage && (
               <a
                 href={api.getPageDownloadUrl(currentPage.id)}
@@ -345,17 +377,50 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 </div>
               </div>
 
-              {/* Image Scroll Area */}
-              <div className="flex-1 overflow-auto p-4 flex items-start justify-center">
+              {/* Image Scroll Area with Pinch-to-Zoom & Trackpad/Ctrl+Wheel Zoom */}
+              <div
+                ref={viewerScrollRef}
+                onWheel={(e) => {
+                  if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    const delta = e.deltaY < 0 ? 0.15 : -0.15;
+                    setZoom((z) => Math.min(4, Math.max(0.4, +(z + delta).toFixed(2))));
+                  }
+                }}
+                onTouchStart={(e) => {
+                  if (e.touches.length === 2) {
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    pinchStartDistRef.current = Math.hypot(dx, dy);
+                    pinchStartZoomRef.current = zoom;
+                  }
+                }}
+                onTouchMove={(e) => {
+                  if (e.touches.length === 2 && pinchStartDistRef.current) {
+                    e.preventDefault();
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const dist = Math.hypot(dx, dy);
+                    const scale = dist / Math.max(10, pinchStartDistRef.current);
+                    const next = Math.min(4, Math.max(0.4, +(pinchStartZoomRef.current * scale).toFixed(2)));
+                    setZoom(next);
+                  }
+                }}
+                onTouchEnd={() => {
+                  pinchStartDistRef.current = null;
+                }}
+                className="flex-1 overflow-auto p-4 flex items-start justify-center touch-pan-x touch-pan-y"
+              >
                 {currentPage ? (
                   <img
                     src={currentPage.image_url}
                     alt={`Page ${currentPage.page_number}`}
+                    onDoubleClick={() => setZoom((z) => (z > 1.1 ? 1 : 1.75))}
                     style={{
                       transform: `scale(${zoom})`,
                       transformOrigin: 'top center',
                     }}
-                    className="max-w-full rounded shadow-md bg-white transition-transform duration-150"
+                    className="max-w-full rounded shadow-md bg-white transition-transform duration-100 select-none"
                   />
                 ) : (
                   <div className="text-xs text-zinc-500 py-12">

@@ -1,0 +1,362 @@
+{
+  "rounds_tag": "r3",
+  "device": "NVIDIA GeForce GTX 1650",
+  "dataset_summary": {
+    "total_target_pages": 721,
+    "clean_selected_pages": 586,
+    "clean_selection_pct": 81.28,
+    "reason_counts": {
+      "high_conf_clean": 586,
+      "ambiguous_or_low_conf": 49,
+      "non_target_doc_type": 86
+    },
+    "classifier_class_counts": {
+      "Aadhar": 170,
+      "TC": 134,
+      "Samagra": 125,
+      "Marksheet": 157
+    },
+    "classifier_splits": {
+      "train": 411,
+      "val": 87,
+      "test": 88
+    },
+    "classifier_feat_dim": 3624,
+    "extractor_aadhar": {
+      "docs_used": 165,
+      "total_lines": 6839,
+      "label_counts": {
+        "O": 5907,
+        "NAME": 384,
+        "DOB": 140,
+        "GENDER": 160,
+        "AADHAR_NO": 248
+      },
+      "splits": {
+        "train": 4715,
+        "val": 1016,
+        "test": 1108
+      },
+      "line_feat_dim": 304
+    },
+    "extractor_samagra": {
+      "docs_used": 125,
+      "total_lines": 6375,
+      "label_counts": {
+        "O": 2933,
+        "MEMBER_ROW": 3358,
+        "FAMILY_ID_HEADER": 84
+      },
+      "splits": {
+        "train": 4361,
+        "val": 891,
+        "test": 1123
+      },
+      "line_feat_dim": 304
+    }
+  },
+  "sweep_summary": {
+    "best_classifier_hparams": {
+      "batch_size": 64,
+      "lr": 0.0022,
+      "hidden_dim": 256,
+      "num_blocks": 2,
+      "dropout": 0.32,
+      "weight_decay": 0.02,
+      "label_smoothing": 0.03
+    },
+    "best_extractor_hparams": {
+      "batch_size": 64,
+      "lr": 0.0015,
+      "hidden_dim": 128,
+      "num_blocks": 2,
+      "dropout": 0.2,
+      "weight_decay": 0.01
+    },
+    "classifier_trials": [
+      {
+        "batch_size": 16,
+        "lr": 0.001,
+        "hidden_dim": 192,
+        "num_blocks": 2,
+        "dropout": 0.3,
+        "weight_decay": 0.02,
+        "label_smoothing": 0.03,
+        "best_epoch": 5,
+        "best_val_acc": 1.0,
+        "best_val_macro_f1": 1.0,
+        "best_val_loss": 0.01046,
+        "train_seconds": 3.125
+      },
+      {
+        "batch_size": 32,
+        "lr": 0.0015,
+        "hidden_dim": 256,
+        "num_blocks": 2,
+        "dropout": 0.35,
+        "weight_decay": 0.025,
+        "label_smoothing": 0.04,
+        "best_epoch": 2,
+        "best_val_acc": 1.0,
+        "best_val_macro_f1": 1.0,
+        "best_val_loss": 0.0107,
+        "train_seconds": 1.716
+      },
+      {
+        "batch_size": 32,
+        "lr": 0.0008,
+        "hidden_dim": 320,
+        "num_blocks": 3,
+        "dropout": 0.35,
+        "weight_decay": 0.02,
+        "label_smoothing": 0.05,
+        "best_epoch": 2,
+        "best_val_acc": 1.0,
+        "best_val_macro_f1": 1.0,
+        "best_val_loss": 0.01048,
+        "train_seconds": 2.508
+      },
+      {
+        "batch_size": 64,
+        "lr": 0.0022,
+        "hidden_dim": 256,
+        "num_blocks": 2,
+        "dropout": 0.32,
+        "weight_decay": 0.02,
+        "label_smoothing": 0.03,
+        "best_epoch": 2,
+        "best_val_acc": 1.0,
+        "best_val_macro_f1": 1.0,
+        "best_val_loss": 0.00576,
+        "train_seconds": 1.109
+      }
+    ],
+    "classifier_xgb_gpu_trials": [
+      {
+        "model": "XGBoost-GPU",
+        "max_depth": 4,
+        "learning_rate": 0.08,
+        "n_estimators": 220,
+        "val_acc": 1.0,
+        "val_macro_f1": 1.0,
+        "seconds": 1.624
+      },
+      {
+        "model": "XGBoost-GPU",
+        "max_depth": 6,
+        "learning_rate": 0.05,
+        "n_estimators": 320,
+        "val_acc": 1.0,
+        "val_macro_f1": 1.0,
+        "seconds": 2.232
+      }
+    ],
+    "extractor_trials": [
+      {
+        "batch_size": 64,
+        "lr": 0.0015,
+        "hidden_dim": 128,
+        "num_blocks": 2,
+        "dropout": 0.2,
+        "weight_decay": 0.01,
+        "best_epoch": 4,
+        "best_val_acc": 0.9467,
+        "best_val_macro_f1": 0.8884,
+        "best_val_loss": 0.23994,
+        "train_seconds": 7.757
+      },
+      {
+        "batch_size": 128,
+        "lr": 0.0025,
+        "hidden_dim": 192,
+        "num_blocks": 2,
+        "dropout": 0.25,
+        "weight_decay": 0.01,
+        "best_epoch": 14,
+        "best_val_acc": 0.9392,
+        "best_val_macro_f1": 0.8679,
+        "best_val_loss": 0.3021,
+        "train_seconds": 4.009
+      },
+      {
+        "batch_size": 256,
+        "lr": 0.0035,
+        "hidden_dim": 192,
+        "num_blocks": 3,
+        "dropout": 0.3,
+        "weight_decay": 0.02,
+        "best_epoch": 4,
+        "best_val_acc": 0.9446,
+        "best_val_macro_f1": 0.8873,
+        "best_val_loss": 0.25376,
+        "train_seconds": 2.725
+      }
+    ]
+  },
+  "classifier": {
+    "test_acc": 0.9886,
+    "test_macro_f1": 0.989,
+    "temperature": 0.85,
+    "confusion_matrix": [
+      [
+        25,
+        1,
+        0,
+        0
+      ],
+      [
+        0,
+        20,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        20,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        22
+      ]
+    ],
+    "per_class": {
+      "Aadhar": {
+        "precision": 1.0,
+        "recall": 0.9615384615384616,
+        "f1-score": 0.9803921568627451,
+        "support": 26.0
+      },
+      "TC": {
+        "precision": 0.9523809523809523,
+        "recall": 1.0,
+        "f1-score": 0.975609756097561,
+        "support": 20.0
+      },
+      "Samagra": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 20.0
+      },
+      "Marksheet": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 22.0
+      },
+      "accuracy": 0.9886363636363636,
+      "macro avg": {
+        "precision": 0.9880952380952381,
+        "recall": 0.9903846153846154,
+        "f1-score": 0.9890004782400765,
+        "support": 88.0
+      },
+      "weighted avg": {
+        "precision": 0.9891774891774893,
+        "recall": 0.9886363636363636,
+        "f1-score": 0.988663536367984,
+        "support": 88.0
+      }
+    },
+    "train_seconds": 1.585,
+    "best_epoch": 2,
+    "onnx_size_kb": 9408.3,
+    "low_conf_or_error_count": 1
+  },
+  "extractor_aadhar": {
+    "test_acc": 0.9404,
+    "test_macro_f1": 0.8538,
+    "per_class": {
+      "O": {
+        "precision": 0.9708029197080292,
+        "recall": 0.9607843137254902,
+        "f1-score": 0.9657676348547718,
+        "support": 969.0
+      },
+      "NAME": {
+        "precision": 0.6349206349206349,
+        "recall": 0.6896551724137931,
+        "f1-score": 0.6611570247933884,
+        "support": 58.0
+      },
+      "DOB": {
+        "precision": 0.9090909090909091,
+        "recall": 0.9523809523809523,
+        "f1-score": 0.9302325581395349,
+        "support": 21.0
+      },
+      "GENDER": {
+        "precision": 1.0,
+        "recall": 0.9565217391304348,
+        "f1-score": 0.9777777777777777,
+        "support": 23.0
+      },
+      "AADHAR_NO": {
+        "precision": 0.6904761904761905,
+        "recall": 0.7837837837837838,
+        "f1-score": 0.7341772151898734,
+        "support": 37.0
+      },
+      "accuracy": 0.9404332129963899,
+      "macro avg": {
+        "precision": 0.8410581308391528,
+        "recall": 0.8686251922868908,
+        "f1-score": 0.8538224421510693,
+        "support": 1108.0
+      },
+      "weighted avg": {
+        "precision": 0.9432959875099327,
+        "recall": 0.9404332129963899,
+        "f1-score": 0.9416645082889303,
+        "support": 1108.0
+      }
+    },
+    "train_seconds": 8.449,
+    "best_epoch": 10,
+    "onnx_size_kb": 1606.0
+  },
+  "extractor_samagra": {
+    "test_acc": 0.927,
+    "test_macro_f1": 0.9095,
+    "per_class": {
+      "O": {
+        "precision": 0.8879120879120879,
+        "recall": 0.9287356321839081,
+        "f1-score": 0.9078651685393259,
+        "support": 435.0
+      },
+      "MEMBER_ROW": {
+        "precision": 0.9557251908396946,
+        "recall": 0.9260355029585798,
+        "f1-score": 0.9406461307287753,
+        "support": 676.0
+      },
+      "FAMILY_ID_HEADER": {
+        "precision": 0.8461538461538461,
+        "recall": 0.9166666666666666,
+        "f1-score": 0.88,
+        "support": 12.0
+      },
+      "accuracy": 0.9269813000890472,
+      "macro avg": {
+        "precision": 0.8965970416352095,
+        "recall": 0.9238126006030515,
+        "f1-score": 0.9095037664227004,
+        "support": 1123.0
+      },
+      "weighted avg": {
+        "precision": 0.9282865836181994,
+        "recall": 0.9269813000890472,
+        "f1-score": 0.9273002072014771,
+        "support": 1123.0
+      }
+    },
+    "train_seconds": 7.891,
+    "best_epoch": 25,
+    "onnx_size_kb": 1604.4
+  }
+}

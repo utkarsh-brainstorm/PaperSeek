@@ -59,6 +59,8 @@ class Settings:
     enable_preprocessing: bool = True
     enable_entity_extraction: bool = True
     enable_clustering: bool = False  # Toggleable student/document clustering layer
+    enable_experimental_classifier: bool = False  # Optional CPU ONNX 4-class doc classifier
+    enable_experimental_extractor: bool = False   # Optional Aadhar/Samagra structured extractor
     # Optional local VLM endpoint (disabled by default, strictly local 127.0.0.1)
     vlm_enabled: bool = False
     vlm_endpoint: str = "http://127.0.0.1:11434/api/generate"
@@ -79,6 +81,17 @@ class Settings:
     @property
     def models_dir(self) -> Path:
         return self.data_dir / "models"
+
+    @property
+    def experimental_models_dir(self) -> Path:
+        # Prefer data_dir/models/experimental; fallback to root_dir/models/experimental for local dev
+        primary = self.models_dir / "experimental"
+        if primary.exists():
+            return primary
+        dev_fallback = self.root_dir / "models" / "experimental"
+        if dev_fallback.exists():
+            return dev_fallback
+        return primary
 
     @property
     def cache_dir(self) -> Path:

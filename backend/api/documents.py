@@ -66,6 +66,8 @@ def _row_to_doc(row) -> DocumentOut:
         page_count=row["page_count"],
         doc_type=row["doc_type"],
         doc_type_confidence=row["doc_type_confidence"],
+        experimental_doc_type=row["experimental_doc_type"] if "experimental_doc_type" in keys else "",
+        experimental_confidence=float(row["experimental_confidence"] or 0.0) if "experimental_confidence" in keys else 0.0,
         status=row["status"],
         error_message=row["error_message"],
         needs_review=bool(row["needs_review"]),
@@ -422,10 +424,33 @@ def get_document_detail(document_id: str) -> DocumentDetailOut:
                 }
             )
 
+        cluster_row = conn.execute(
+            """
+            SELECT sc.id, sc.cluster_name
+            FROM cluster_members cm
+            JOIN student_clusters sc ON sc.id = cm.cluster_id
+            WHERE cm.document_id = ?
+            ORDER BY cm.confidence DESC
+            LIMIT 1
+            """,
+            (document_id,),
+        ).fetchone()
+        if not cluster_row and (doc_row["manual_cluster_name"] or "").strip():
+            cluster_row = conn.execute(
+                """
+                SELECT id, cluster_name FROM student_clusters
+                WHERE project_id = ? AND normalized_name = ?
+                LIMIT 1
+                """,
+                (doc_row["project_id"], doc_row["manual_cluster_name"].strip().lower()),
+            ).fetchone()
+
         return DocumentDetailOut(
             document=_row_to_doc(doc_row),
             project_name=doc_row["project_name"],
             batch_name=doc_row["batch_name"],
+            student_cluster_id=cluster_row["id"] if cluster_row else None,
+            student_cluster_name=cluster_row["cluster_name"] if cluster_row else None,
             pages=pages,
             entities=all_entities,
             associations=associations,

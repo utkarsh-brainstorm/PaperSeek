@@ -385,6 +385,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onThemeChange }) => 
                 Link &amp; cluster related student documents automatically after indexing (optional)
               </span>
             </label>
+
+            <div className="mt-3 p-3.5 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-amber-900 dark:text-amber-200">
+                  Experimental School Workflows (CPU ONNX Inference)
+                </span>
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200">
+                  Experimental
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                This feature is designed for custom workflows in school document management, so users
+                should not have high expectations from them.
+              </p>
+              <label className="flex items-center gap-2.5 cursor-pointer text-zinc-800 dark:text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.enable_experimental_classifier)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      enable_experimental_classifier: e.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  Enable experimental 4-class document classifier (Aadhar / TC / Samagra / Marksheet,
+                  0–100 confidence) after OCR on CPU
+                </span>
+              </label>
+              <label className="flex items-center gap-2.5 cursor-pointer text-zinc-800 dark:text-zinc-200">
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.enable_experimental_extractor)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      enable_experimental_extractor: e.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  Enable experimental structured table extraction for Aadhar &amp; Samagra documents
+                  into SQLite
+                </span>
+              </label>
+            </div>
           </div>
 
           <div className="pt-2 flex items-center gap-3">

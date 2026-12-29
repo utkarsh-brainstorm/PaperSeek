@@ -2,8 +2,12 @@ import type {
   AppSettings,
   Batch,
   DashboardData,
+  DbTableInfo,
+  DbTableSchemaResponse,
   DocumentDetail,
   DocumentItem,
+  ExperimentalMlInfo,
+  ExperimentalRunResponse,
   HardwareProfile,
   ImportResponse,
   ModelsStatusResponse,
@@ -14,6 +18,7 @@ import type {
   SearchResponse,
   SnapshotImportResponse,
   SnapshotInspectResponse,
+  SqlQueryResponse,
   StorageBreakdown,
 } from '../types';
 
@@ -262,4 +267,39 @@ export const api = {
     }),
   deleteModel: (modelId: string) =>
     req<{ deleted: boolean }>(`/api/models/${encodeURIComponent(modelId)}`, { method: 'DELETE' }),
+
+  // Advanced Mode & Experimental ML
+  listDbTables: () =>
+    req<{ db_path: string; tables: DbTableInfo[]; disclaimer: string }>('/api/advanced/tables'),
+  getDbTableSchema: (tableName: string) =>
+    req<DbTableSchemaResponse>(`/api/advanced/tables/${encodeURIComponent(tableName)}/schema`),
+  runSqlQuery: (sql: string, limit = 500) =>
+    req<SqlQueryResponse>('/api/advanced/query', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql, limit }),
+    }),
+  exportSqlCsv: async (sql: string, limit = 5000): Promise<Blob> => {
+    const res = await fetch('/api/advanced/query/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sql, limit }),
+    });
+    if (!res.ok) {
+      throw new Error(`CSV export failed (${res.status})`);
+    }
+    return res.blob();
+  },
+  getExperimentalMlInfo: () => req<ExperimentalMlInfo>('/api/advanced/ml-info'),
+  runExperimentalPipeline: (payload: {
+    project_id?: string | null;
+    batch_id?: string | null;
+    run_classifier?: boolean;
+    run_extractor?: boolean;
+  }) =>
+    req<ExperimentalRunResponse>('/api/advanced/run-experimental', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
 };

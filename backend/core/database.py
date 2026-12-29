@@ -8,7 +8,7 @@ from typing import Iterator
 
 from backend.core.config import Settings, settings as default_settings
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def utc_now() -> str:
@@ -253,6 +253,79 @@ CREATE INDEX IF NOT EXISTS idx_cluster_members_page ON cluster_members(page_id);
 """
 
 
+_MIGRATION_V5 = """
+CREATE TABLE IF NOT EXISTS experimental_doc_predictions (
+    sequence_code TEXT PRIMARY KEY,
+    page_id TEXT NOT NULL UNIQUE REFERENCES pages(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL DEFAULT '',
+    predicted_label TEXT NOT NULL,
+    confidence_score REAL NOT NULL DEFAULT 0.0,
+    probs_json TEXT NOT NULL DEFAULT '{}',
+    model_version TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_exp_pred_doc ON experimental_doc_predictions(document_id);
+CREATE INDEX IF NOT EXISTS idx_exp_pred_label ON experimental_doc_predictions(project_id, predicted_label);
+
+CREATE TABLE IF NOT EXISTS extracted_aadhar_records (
+    sequence_code TEXT PRIMARY KEY,
+    page_id TEXT NOT NULL UNIQUE REFERENCES pages(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL DEFAULT '',
+    cluster_name TEXT NOT NULL DEFAULT '',
+    extracted_name TEXT NOT NULL DEFAULT '',
+    dob TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    aadhar_number TEXT NOT NULL DEFAULT '',
+    name_similarity REAL NOT NULL DEFAULT 0.0,
+    confidence_score REAL NOT NULL DEFAULT 0.0,
+    is_outlier INTEGER NOT NULL DEFAULT 0,
+    outlier_reason TEXT NOT NULL DEFAULT '',
+    raw_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_aadhar_project_batch ON extracted_aadhar_records(project_id, batch_id);
+CREATE INDEX IF NOT EXISTS idx_aadhar_number ON extracted_aadhar_records(aadhar_number);
+
+CREATE TABLE IF NOT EXISTS extracted_samagra_members (
+    id TEXT PRIMARY KEY,
+    sequence_code TEXT NOT NULL,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    batch_id TEXT NOT NULL REFERENCES batches(id) ON DELETE CASCADE,
+    original_filename TEXT NOT NULL DEFAULT '',
+    cluster_name TEXT NOT NULL DEFAULT '',
+    family_id TEXT NOT NULL DEFAULT '',
+    member_index INTEGER NOT NULL DEFAULT 0,
+    member_name TEXT NOT NULL DEFAULT '',
+    samagra_member_id TEXT NOT NULL DEFAULT '',
+    role TEXT NOT NULL DEFAULT 'family_member',
+    first_name_similarity REAL NOT NULL DEFAULT 0.0,
+    full_name_similarity REAL NOT NULL DEFAULT 0.0,
+    combined_similarity REAL NOT NULL DEFAULT 0.0,
+    confidence_score REAL NOT NULL DEFAULT 0.0,
+    raw_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(sequence_code, member_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_samagra_seq ON extracted_samagra_members(sequence_code);
+CREATE INDEX IF NOT EXISTS idx_samagra_project_batch ON extracted_samagra_members(project_id, batch_id);
+CREATE INDEX IF NOT EXISTS idx_samagra_role ON extracted_samagra_members(role);
+"""
+
+
 def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
     cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
     if column not in cols:
@@ -314,6 +387,17 @@ def init_db(db_path: Path | None = None, cfg: Settings = default_settings) -> No
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
                 (4, utc_now(), "Chronological source timestamps and project-unique sequence codes"),
+            )
+
+        if current_version < 5:
+            _ensure_column(conn, "documents", "experimental_doc_type", "TEXT NOT NULL DEFAULT ''")
+            _ensure_column(conn, "documents", "experimental_confidence", "REAL NOT NULL DEFAULT 0.0")
+            _ensure_column(conn, "pages", "experimental_doc_type", "TEXT NOT NULL DEFAULT ''")
+            _ensure_column(conn, "pages", "experimental_confidence", "REAL NOT NULL DEFAULT 0.0")
+            conn.executescript(_MIGRATION_V5)
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
+                (5, utc_now(), "Experimental doc classification and structured Aadhar/Samagra extraction tables"),
             )
 
 

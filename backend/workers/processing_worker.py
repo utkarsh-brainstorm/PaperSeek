@@ -29,6 +29,8 @@ from backend.services.entity_extraction import (
     extract_entities,
     normalize_text,
 )
+from backend.services.experimental_classifier import ExperimentalClassifierService
+from backend.services.experimental_extractor import ExperimentalExtractorService
 from backend.services.import_service import resolve_data_path
 from backend.services.matching import compute_document_associations
 from backend.services.ocr_service import OcrResult, OcrService
@@ -38,6 +40,11 @@ from backend.services.sequence_service import (
     assign_next_sequences_for_document,
     format_sequence_code,
     normalize_iso_utc,
+)
+from backend.services.structured_db_inserter import (
+    insert_structured_extraction_record,
+    make_page_sequence_key,
+    upsert_experimental_classification,
 )
 from backend.services.thumbnail_service import compute_dhash, generate_thumbnail
 
@@ -73,6 +80,8 @@ class ProcessingWorker:
         self._thread: threading.Thread | None = None
         self._prefetch_thread: threading.Thread | None = None
         self.ocr_service = OcrService(cfg)
+        self.exp_classifier = ExperimentalClassifierService(cfg)
+        self.exp_extractor = ExperimentalExtractorService(cfg)
         self._cpu_pool: ThreadPoolExecutor | None = None
 
     @property
@@ -128,6 +137,8 @@ class ProcessingWorker:
 
     def reload_settings(self) -> None:
         self.ocr_service.reload()
+        self.exp_classifier.reload()
+        self.exp_extractor.reload()
 
     def recover_incomplete_jobs(self) -> int:
         """Safely recover jobs interrupted mid-flight when application closed/crashed."""
@@ -605,6 +616,76 @@ class ProcessingWorker:
                         )
 
                 upsert_page_fts(conn, prep.page_id)
+
+                # Experimental CPU ONNX Classifier & Structured Extractor (opt-in)
+                exp_label = ""
+                if self.cfg.enable_experimental_classifier and effective_text.strip():
+                    try:
+                        pred = self.exp_classifier.predict(effective_text, filename=orig_filename)
+                        if pred is not None:
+                            seq_key = make_page_sequence_key(
+                                pg_seq_code, orig_filename, rp.page_number, prep.page_id
+                            )
+                            upsert_experimental_classification(
+                                conn,
+                                sequence_code=seq_key,
+                                page_id=prep.page_id,
+                                document_id=doc_id,
+                                project_id=project_id,
+                                batch_id=batch_id,
+                                original_filename=orig_filename,
+                                prediction=pred,
+                            )
+                            exp_label = pred.predicted_label
+                    except Exception as exc:
+                        logger.warning("Experimental classifier skipped on page %s: %s", prep.page_id, exc)
+
+                if self.cfg.enable_experimental_extractor and effective_text.strip():
+                    try:
+                        target_type = exp_label
+                        if not target_type:
+                            if page_doc_type == "identity_document":
+                                target_type = "Aadhar"
+                            elif page_doc_type == "samagra_id":
+                                target_type = "Samagra"
+
+                        if target_type in ("Aadhar", "Samagra"):
+                            seq_key = make_page_sequence_key(
+                                pg_seq_code, orig_filename, rp.page_number, prep.page_id
+                            )
+                            cluster_name = str(job.get("manual_cluster_name") or "").strip()
+                            regions_str = json.dumps(ocr_out.regions, ensure_ascii=False)
+                            if target_type == "Aadhar":
+                                rec = self.exp_extractor.extract_aadhar(
+                                    sequence_code=seq_key,
+                                    page_id=prep.page_id,
+                                    document_id=doc_id,
+                                    project_id=project_id,
+                                    batch_id=batch_id,
+                                    original_filename=orig_filename,
+                                    cluster_name=cluster_name,
+                                    effective_text=effective_text,
+                                    regions_json=regions_str,
+                                    width=prep.width,
+                                    height=prep.height,
+                                )
+                            else:
+                                rec = self.exp_extractor.extract_samagra(
+                                    sequence_code=seq_key,
+                                    page_id=prep.page_id,
+                                    document_id=doc_id,
+                                    project_id=project_id,
+                                    batch_id=batch_id,
+                                    original_filename=orig_filename,
+                                    cluster_name=cluster_name,
+                                    effective_text=effective_text,
+                                    regions_json=regions_str,
+                                    width=prep.width,
+                                    height=prep.height,
+                                )
+                            insert_structured_extraction_record(conn, rec)
+                    except Exception as exc:
+                        logger.warning("Experimental extractor skipped on page %s: %s", prep.page_id, exc)
 
             if max_page_num > 0:
                 conn.execute(
