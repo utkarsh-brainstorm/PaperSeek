@@ -19,6 +19,7 @@ from backend.services.experimental_extractor import ExperimentalExtractorService
 from backend.services.structured_db_inserter import (
     insert_structured_extraction_record,
     make_page_sequence_key,
+    reconcile_cluster_aadhar_roles,
     upsert_experimental_classification,
 )
 
@@ -298,6 +299,16 @@ def run_experimental_pipeline(payload: ExperimentalRunRequest, request: Request)
                 r["sequence_code"], r["original_filename"], r["page_number"], r["page_id"]
             )
             cluster_name = (r["linked_cluster_name"] or r["manual_cluster_name"] or "").strip()
+            cid_row = conn.execute(
+                """
+                SELECT sc.id FROM cluster_members cm
+                JOIN student_clusters sc ON sc.id = cm.cluster_id
+                WHERE cm.page_id = ? OR cm.document_id = ?
+                ORDER BY cm.confidence DESC LIMIT 1
+                """,
+                (r["page_id"], r["document_id"]),
+            ).fetchone()
+            cluster_id = cid_row["id"] if cid_row else ""
             is_locked = bool(r["doc_type_locked"])
 
             pred_label = ""
@@ -341,6 +352,7 @@ def run_experimental_pipeline(payload: ExperimentalRunRequest, request: Request)
                         batch_id=r["batch_id"],
                         original_filename=r["original_filename"],
                         cluster_name=cluster_name,
+                        cluster_id=cluster_id,
                         effective_text=r["effective_text"],
                         regions_json=r["regions_json"],
                         width=int(r["width"] or 0),
@@ -358,6 +370,7 @@ def run_experimental_pipeline(payload: ExperimentalRunRequest, request: Request)
                         batch_id=r["batch_id"],
                         original_filename=r["original_filename"],
                         cluster_name=cluster_name,
+                        cluster_id=cluster_id,
                         effective_text=r["effective_text"],
                         regions_json=r["regions_json"],
                         width=int(r["width"] or 0),
@@ -366,6 +379,9 @@ def run_experimental_pipeline(payload: ExperimentalRunRequest, request: Request)
                     st = insert_structured_extraction_record(conn, rec)
                     samagra_members += st["samagra_members_upserted"]
                     json_records.append(rec)
+
+        # Reconcile multi-Aadhar clusters: keep best matching student >= threshold as 'student', others 'parent_or_family'
+        reconcile_cluster_aadhar_roles(conn, project_id=payload.project_id)
 
     # Save structured JSON artifact locally for audit/re-ingestion
     if json_records:
@@ -420,10 +436,12 @@ _EXTRACT_PRESETS: dict[str, dict[str, Any]] = {
         "default_order": "r.sequence_code ASC",
         "columns": [
             _col("sequence_code", "Sequence ID", "r.sequence_code", "text", True),
+            _col("cluster_id", "Cluster ID", "r.cluster_id", "text", True),
             _col("project_name", "Project", "p.name", "text", False),
             _col("batch_name", "Import Batch", "b.name", "text", False),
             _col("cluster_name", "Cluster Name", "r.cluster_name", "text", True),
-            _col("extracted_name", "Student Name (Aadhar)", "r.extracted_name", "text", True),
+            _col("person_role", "Person Role", "CASE WHEN r.person_role = 'student' THEN 'Student' ELSE 'Parent / Family' END", "text", True),
+            _col("extracted_name", "Extracted Name (Aadhar)", "r.extracted_name", "text", True),
             _col("dob", "Date of Birth", "r.dob", "text", True),
             _col("gender", "Gender", "r.gender", "text", True),
             _col("aadhar_number", "Aadhaar Number", "r.aadhar_number", "text", True),
@@ -448,6 +466,7 @@ _EXTRACT_PRESETS: dict[str, dict[str, Any]] = {
         "default_order": "r.sequence_code ASC, r.member_index ASC",
         "columns": [
             _col("sequence_code", "Sequence ID", "r.sequence_code", "text", True),
+            _col("cluster_id", "Cluster ID", "r.cluster_id", "text", True),
             _col("project_name", "Project", "p.name", "text", False),
             _col("batch_name", "Import Batch", "b.name", "text", False),
             _col("cluster_name", "Cluster Name", "r.cluster_name", "text", True),
@@ -463,18 +482,20 @@ _EXTRACT_PRESETS: dict[str, dict[str, Any]] = {
     "student_checklist": {
         "id": "student_checklist",
         "label": "Student Document Checklist",
-        "description": "One row per student cluster showing whether Aadhar, TC, Marksheet, and Samagra are present.",
+        "description": "One row per student cluster showing whether student Aadhar (name matched), TC, Marksheet, and Samagra are present.",
         "from_sql": (
             "FROM student_clusters sc "
             "JOIN projects p ON p.id = sc.project_id "
             "LEFT JOIN cluster_members cm ON cm.cluster_id = sc.id "
-            "LEFT JOIN pages pg ON pg.id = cm.page_id"
+            "LEFT JOIN pages pg ON pg.id = cm.page_id "
+            "LEFT JOIN extracted_aadhar_records ear ON ear.page_id = pg.id"
         ),
         "group_by_sql": "GROUP BY sc.id, p.name, sc.cluster_name, sc.admission_number, sc.date_of_birth",
         "project_col": "sc.project_id",
         "batch_col": "pg.batch_id",
         "default_order": "sc.cluster_name ASC",
         "columns": [
+            _col("cluster_id", "Cluster ID", "sc.id", "text", False),
             _col("cluster_name", "Student Cluster", "sc.cluster_name", "text", True),
             _col("project_name", "Project", "p.name", "text", True),
             _col("admission_number", "Admission No", "sc.admission_number", "text", True),
@@ -482,7 +503,7 @@ _EXTRACT_PRESETS: dict[str, dict[str, Any]] = {
             _col(
                 "has_aadhar",
                 "Aadhar",
-                "CASE WHEN MAX(CASE WHEN LOWER(COALESCE(pg.experimental_doc_type,''))='aadhar' OR pg.doc_type='identity_document' THEN 1 ELSE 0 END)=1 THEN 'Yes' ELSE 'Missing' END",
+                "CASE WHEN MAX(CASE WHEN ear.sequence_code IS NOT NULL THEN (CASE WHEN ear.person_role = 'student' THEN 1 ELSE 0 END) ELSE (CASE WHEN LOWER(COALESCE(pg.experimental_doc_type,''))='aadhar' OR pg.doc_type='identity_document' THEN 1 ELSE 0 END) END)=1 THEN 'Yes' ELSE 'Missing' END",
                 "text",
                 True,
             ),
@@ -729,6 +750,55 @@ def _execute_data_extract(payload: DataExtractRequest, limit_override: int | Non
         }
     except sqlite3.Error as exc:
         raise HTTPException(status_code=400, detail=f"Extraction query error: {exc}")
+    finally:
+        conn.close()
+
+
+@router.get("/resolve-doc-ref")
+def resolve_document_reference(ref: str) -> dict[str, Any]:
+    """Resolve a sequence_code, document_id, page_id, or original_filename from SQL/Data tables to open its document."""
+    q = (ref or "").strip()
+    if not q:
+        return {"found": False}
+    conn = _open_readonly_conn()
+    try:
+        # 1. Match page sequence_code or page_id
+        pg = conn.execute(
+            """
+            SELECT pg.id AS page_id, pg.document_id, pg.page_number, d.original_filename
+            FROM pages pg
+            JOIN documents d ON d.id = pg.document_id
+            WHERE pg.sequence_code = ? OR pg.id = ?
+            LIMIT 1
+            """,
+            (q, q),
+        ).fetchone()
+        if pg:
+            return {
+                "found": True,
+                "document_id": pg["document_id"],
+                "page_number": int(pg["page_number"] or 1),
+                "title": pg["original_filename"],
+            }
+
+        # 2. Match document sequence_code, document_id, or exact filename
+        doc = conn.execute(
+            """
+            SELECT id AS document_id, original_filename
+            FROM documents
+            WHERE sequence_code = ? OR id = ? OR original_filename = ?
+            LIMIT 1
+            """,
+            (q, q, q),
+        ).fetchone()
+        if doc:
+            return {
+                "found": True,
+                "document_id": doc["document_id"],
+                "page_number": 1,
+                "title": doc["original_filename"],
+            }
+        return {"found": False}
     finally:
         conn.close()
 

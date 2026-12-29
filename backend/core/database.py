@@ -8,7 +8,7 @@ from typing import Iterator
 
 from backend.core.config import Settings, settings as default_settings
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def utc_now() -> str:
@@ -448,6 +448,62 @@ def init_db(db_path: Path | None = None, cfg: Settings = default_settings) -> No
             conn.execute(
                 "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
                 (6, utc_now(), "Pre-labelled document lock flags and clean reporting views"),
+            )
+
+        if current_version < 7:
+            _ensure_column(conn, "extracted_aadhar_records", "cluster_id", "TEXT NOT NULL DEFAULT ''")
+            _ensure_column(conn, "extracted_aadhar_records", "person_role", "TEXT NOT NULL DEFAULT 'student'")
+            _ensure_column(conn, "extracted_samagra_members", "cluster_id", "TEXT NOT NULL DEFAULT ''")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_aadhar_cluster ON extracted_aadhar_records(cluster_id)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_samagra_cluster ON extracted_samagra_members(cluster_id)")
+            conn.executescript(
+                """
+                DROP VIEW IF EXISTS v_aadhar_report;
+                CREATE VIEW v_aadhar_report AS
+                SELECT
+                    a.sequence_code AS "Sequence ID",
+                    a.cluster_id AS "Cluster ID",
+                    p.name AS "Project",
+                    b.name AS "Batch",
+                    a.cluster_name AS "Cluster Name",
+                    CASE WHEN a.person_role = 'student' THEN 'Student' ELSE 'Parent / Family' END AS "Person Role",
+                    a.extracted_name AS "Extracted Name",
+                    a.dob AS "DOB",
+                    a.gender AS "Gender",
+                    a.aadhar_number AS "Aadhaar Number",
+                    ROUND(a.name_similarity, 1) AS "Name Match %",
+                    ROUND(a.confidence_score, 1) AS "Confidence %",
+                    CASE WHEN a.is_outlier = 1 THEN 'Yes' ELSE 'No' END AS "Outlier",
+                    a.outlier_reason AS "Outlier Reason",
+                    a.original_filename AS "Source File"
+                FROM extracted_aadhar_records a
+                JOIN projects p ON p.id = a.project_id
+                JOIN batches b ON b.id = a.batch_id;
+
+                DROP VIEW IF EXISTS v_samagra_report;
+                CREATE VIEW v_samagra_report AS
+                SELECT
+                    s.sequence_code AS "Sequence ID",
+                    s.cluster_id AS "Cluster ID",
+                    p.name AS "Project",
+                    b.name AS "Batch",
+                    s.cluster_name AS "Cluster Name",
+                    s.family_id AS "Samagra Family ID",
+                    s.member_index AS "Member #",
+                    s.member_name AS "Member Name",
+                    s.samagra_member_id AS "Samagra Member ID",
+                    CASE WHEN s.role = 'student' THEN 'Student' ELSE 'Family Member' END AS "Role",
+                    ROUND(s.first_name_similarity, 1) AS "First Name Match %",
+                    ROUND(s.combined_similarity, 1) AS "Combined Match %",
+                    s.original_filename AS "Source File"
+                FROM extracted_samagra_members s
+                JOIN projects p ON p.id = s.project_id
+                JOIN batches b ON b.id = s.batch_id;
+                """
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO schema_migrations (version, applied_at, description) VALUES (?, ?, ?)",
+                (7, utc_now(), "Cluster ID assignment, parent vs student Aadhar roles, and updated report views"),
             )
 
 

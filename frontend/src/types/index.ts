@@ -338,6 +338,7 @@ export type ActiveView =
   | 'queue'
   | 'extract'
   | 'advanced'
+  | 'docview'
   | 'settings';
 
 export interface VisualConditionItem {
@@ -396,6 +397,11 @@ export interface WorkspaceTab {
     clusterId?: string | null;
     docType?: string | null;
     query?: string;
+  } | null;
+  docTarget?: {
+    documentId: string;
+    pageNumber: number;
+    title?: string;
   } | null;
 }
 

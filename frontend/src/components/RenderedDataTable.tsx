@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Download, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, Search, X } from 'lucide-react';
 
 interface RenderedDataTableProps {
   columns: string[];
@@ -8,7 +8,10 @@ interface RenderedDataTableProps {
   onExportCsv?: () => void;
   exportingCsv?: boolean;
   emptyMessage?: string;
+  onOpenDocRef?: (refValue: string) => void;
 }
+
+const DOC_REF_COL_RE = /^(sequence_code|sequence id|document_id|page_id|original_filename|source file|document name)$/i;
 
 function escapeCsvCell(val: unknown): string {
   const s = val === null || val === undefined ? '' : String(val);
@@ -25,6 +28,7 @@ export const RenderedDataTable: React.FC<RenderedDataTableProps> = ({
   onExportCsv,
   exportingCsv = false,
   emptyMessage = 'Run extraction or query to render rows here.',
+  onOpenDocRef,
 }) => {
   const [rowFilter, setRowFilter] = useState('');
   const [sortColIdx, setSortColIdx] = useState<number | null>(null);
@@ -191,21 +195,37 @@ export const RenderedDataTable: React.FC<RenderedDataTableProps> = ({
                     <td className="px-2.5 py-1.5 text-[10px] text-zinc-400 font-mono">{rIdx + 1}</td>
                     {row.map((cell, cIdx) => {
                       const isCopied = copiedCell === `${rIdx}:${cIdx}`;
+                      const cellStr = cell === null || cell === undefined ? '' : String(cell);
+                      const isDocRef = Boolean(onOpenDocRef && cellStr && DOC_REF_COL_RE.test(columns[cIdx] || ''));
                       return (
                         <td
                           key={cIdx}
-                          onClick={() => handleCopyCell(rIdx, cIdx, cell)}
-                          title="Click to copy cell value"
-                          className={`px-3 py-1.5 max-w-[280px] truncate select-text cursor-copy ${
-                            isCopied
-                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                              : 'text-zinc-800 dark:text-zinc-200'
+                          onClick={isDocRef ? undefined : () => handleCopyCell(rIdx, cIdx, cell)}
+                          title={isDocRef ? `Open "${cellStr}" in new tab` : 'Click to copy cell value'}
+                          className={`px-3 py-1.5 max-w-[280px] truncate select-text ${
+                            isDocRef
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : isCopied
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 cursor-copy'
+                                : 'text-zinc-800 dark:text-zinc-200 cursor-copy'
                           }`}
                         >
-                          {cell === null || cell === undefined || cell === '' ? (
+                          {cellStr === '' ? (
                             <span className="text-zinc-300 dark:text-zinc-600">—</span>
+                          ) : isDocRef ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenDocRef?.(cellStr);
+                              }}
+                              className="inline-flex items-center gap-1 hover:underline font-medium text-left max-w-full truncate"
+                            >
+                              <span className="truncate">{cellStr}</span>
+                              <ExternalLink className="w-3 h-3 shrink-0 opacity-70" />
+                            </button>
                           ) : (
-                            String(cell)
+                            cellStr
                           )}
                         </td>
                       );

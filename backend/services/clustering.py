@@ -460,6 +460,21 @@ def get_project_clusters_data(
             }
         )
 
+    aadhar_by_page: dict[str, dict[str, Any]] = {}
+    aadhar_by_cluster: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ar in conn.execute(
+        """
+        SELECT page_id, cluster_id, person_role, name_similarity
+        FROM extracted_aadhar_records
+        WHERE project_id = ?
+        """,
+        (project_id,),
+    ).fetchall():
+        info = dict(ar)
+        aadhar_by_page[ar["page_id"]] = info
+        if ar["cluster_id"]:
+            aadhar_by_cluster[ar["cluster_id"]].append(info)
+
     student_clusters = []
     for cr in clusters_rows:
         mems = members_by_cluster.get(cr["id"], [])
@@ -482,17 +497,37 @@ def get_project_clusters_data(
             matched_ids = []
 
         checklist = {"Aadhar": False, "TC": False, "Marksheet": False, "Samagra": False}
+        aadhar_extracted_seen = False
+        student_aadhar_found = False
+        unextracted_aadhar_present = False
         for m in mems:
             edt = (m.get("experimental_doc_type") or "").strip().lower()
             cdt = (m.get("doc_type") or "").strip().lower()
-            if edt == "aadhar" or cdt == "identity_document":
-                checklist["Aadhar"] = True
+            ext_a = aadhar_by_page.get(m["page_id"])
+            if ext_a is not None:
+                aadhar_extracted_seen = True
+                if ext_a.get("person_role") == "student":
+                    student_aadhar_found = True
+            elif edt == "aadhar" or cdt == "identity_document":
+                unextracted_aadhar_present = True
             elif edt == "tc" or cdt == "transfer_certificate":
                 checklist["TC"] = True
             elif edt == "marksheet" or cdt == "marksheet":
                 checklist["Marksheet"] = True
             elif edt == "samagra" or cdt == "samagra_id":
                 checklist["Samagra"] = True
+
+        # Also check any records linked directly to cluster_id
+        for ext_c in aadhar_by_cluster.get(cr["id"], []):
+            aadhar_extracted_seen = True
+            if ext_c.get("person_role") == "student":
+                student_aadhar_found = True
+
+        # Mark Aadhar green ONLY when a matching student Aadhar exists (if extracted), or fallback for legacy non-extracted pages
+        if aadhar_extracted_seen:
+            checklist["Aadhar"] = student_aadhar_found
+        else:
+            checklist["Aadhar"] = unextracted_aadhar_present
 
         student_clusters.append(
             {

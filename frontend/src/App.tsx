@@ -31,6 +31,7 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   queue: 'Queue',
   extract: 'Data Extraction',
   advanced: 'Advanced Mode',
+  docview: 'Document',
   settings: 'Settings',
 };
 
@@ -297,6 +298,28 @@ export function App() {
     if (activeTab?.selectedBatchId) await loadBatchDocs(activeTab.selectedBatchId);
   };
 
+  const handleOpenDocRefInNewTab = useCallback(
+    async (refValue: string) => {
+      try {
+        const res = await api.resolveDocumentReference(refValue);
+        if (!res.found || !res.document_id) {
+          return;
+        }
+        const nt = makeTab('docview', res.title || refValue);
+        nt.docTarget = {
+          documentId: res.document_id,
+          pageNumber: res.page_number || 1,
+          title: res.title,
+        };
+        setTabs((prev) => [...prev, nt]);
+        setActiveTabId(nt.id);
+      } catch (err) {
+        console.error('Failed to resolve document reference', err);
+      }
+    },
+    []
+  );
+
   const handleOpenNewWindow = async (tabToClone?: WorkspaceTab) => {
     const newWid = `win_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     const view = tabToClone?.activeView || 'search';
@@ -525,9 +548,49 @@ export function App() {
                 />
               )}
 
-              {tab.activeView === 'extract' && <DataExtractionView />}
+              {tab.activeView === 'extract' && (
+                <DataExtractionView onOpenDocRef={handleOpenDocRefInNewTab} />
+              )}
 
-              {tab.activeView === 'advanced' && <AdvancedView projects={projects} />}
+              {tab.activeView === 'advanced' && (
+                <AdvancedView projects={projects} onOpenDocRef={handleOpenDocRefInNewTab} />
+              )}
+
+              {tab.activeView === 'docview' && tab.docTarget && (
+                <DocumentPreviewModal
+                  embedded
+                  documentId={tab.docTarget.documentId}
+                  initialPage={tab.docTarget.pageNumber}
+                  onClose={() => {
+                    setTabs((prev) => {
+                      if (prev.length <= 1) {
+                        return prev.map((t) =>
+                          t.id === tab.id ? { ...t, activeView: 'search', title: 'Search', docTarget: null } : t
+                        );
+                      }
+                      const idx = prev.findIndex((t) => t.id === tab.id);
+                      const next = prev.filter((t) => t.id !== tab.id);
+                      if (tab.id === (activeTab?.id || activeTabId)) {
+                        const pick = next[Math.max(0, idx - 1)] || next[0];
+                        setActiveTabId(pick.id);
+                      }
+                      return next;
+                    });
+                  }}
+                  onChanged={refreshAllCurrent}
+                  onOpenCluster={(projectId, target) => {
+                    loadProjectBatches(projectId);
+                    patchActiveTab((t) => ({
+                      ...t,
+                      selectedProjectId: projectId,
+                      selectedBatchId: null,
+                      clusterFocus: target,
+                      activeView: 'clusters',
+                      title: 'Clusters',
+                    }));
+                  }}
+                />
+              )}
 
               {tab.activeView === 'settings' && <SettingsView onThemeChange={setTheme} />}
             </div>

@@ -12,6 +12,7 @@ from rapidfuzz import fuzz
 DOC_CLASSES = ["Aadhar", "TC", "Samagra", "Marksheet"]
 AADHAR_LINE_LABELS = ["O", "NAME", "DOB", "GENDER", "AADHAR_NO"]
 SAMAGRA_LINE_LABELS = ["O", "MEMBER_ROW", "FAMILY_ID_HEADER"]
+STUDENT_AADHAR_SIM_THRESHOLD = 65.0
 
 WORD_HASH_DIM = 1536
 CHAR_HASH_DIM = 2048
@@ -333,8 +334,8 @@ def compute_name_similarity_first_priority(cluster_name: str, candidate_name: st
                 fuzz.token_set_ratio(cl_norm, c_norm),
             )
         )
-        prefix_bonus = 5.0 if (cl_first[:3] == c_first[:3] and len(cl_first) >= 3) else 0.0
-        combined = min(100.0, round(0.68 * fn_sim + 0.27 * full_sim + prefix_bonus, 2))
+        # Strict 80% first-name weight + 20% full-name weight so shared parent surnames don't dominate
+        combined = min(100.0, round(0.80 * fn_sim + 0.20 * full_sim, 2))
         if combined > best_comb:
             best_comb = combined
             best_first = round(fn_sim, 2)

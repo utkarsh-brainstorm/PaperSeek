@@ -57,7 +57,8 @@ data class DocumentCluster(
     val id: String,
     var name: String,
     val createdAtIso: String,
-    val pages: MutableList<CapturedPage> = mutableListOf()
+    val pages: MutableList<CapturedPage> = mutableListOf(),
+    var studentAadharCaptured: Boolean = false
 )
 
 data class CaptureSession(
@@ -129,7 +130,11 @@ object SessionStore {
                         id = cObj.getString("id"),
                         name = cObj.getString("name"),
                         createdAtIso = cObj.optString("created_at", Instant.now().toString()),
-                        pages = pages
+                        pages = pages,
+                        studentAadharCaptured = cObj.optBoolean(
+                            "student_aadhar_captured",
+                            pages.any { it.verifiedDocType == VerifiedDocType.AADHAR || it.mlPredictedDocType == VerifiedDocType.AADHAR }
+                        )
                     )
                 )
             }
@@ -157,6 +162,7 @@ object SessionStore {
                     put("id", cl.id)
                     put("name", cl.name)
                     put("created_at", cl.createdAtIso)
+                    put("student_aadhar_captured", cl.studentAadharCaptured)
                     val pArr = JSONArray()
                     for (pg in cl.pages) {
                         pArr.put(

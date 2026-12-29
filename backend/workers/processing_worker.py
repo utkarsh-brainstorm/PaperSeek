@@ -44,6 +44,7 @@ from backend.services.sequence_service import (
 from backend.services.structured_db_inserter import (
     insert_structured_extraction_record,
     make_page_sequence_key,
+    reconcile_cluster_aadhar_roles,
     upsert_experimental_classification,
 )
 from backend.services.thumbnail_service import compute_dhash, generate_thumbnail
@@ -812,6 +813,8 @@ class ProcessingWorker:
                 ).fetchone()[0]
                 if remaining_in_proj == 0:
                     rebuild_project_clusters(conn, project_id)
+
+            reconcile_cluster_aadhar_roles(conn, project_id=project_id)
 
             conn.execute(
                 "UPDATE processing_jobs SET status = 'INDEXED', updated_at = ? WHERE id = ?",

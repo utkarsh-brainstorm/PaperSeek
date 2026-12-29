@@ -308,6 +308,10 @@ export const api = {
     }),
 
   // Beginner-Friendly Data Extraction
+  resolveDocumentReference: (ref: string) =>
+    req<{ found: boolean; document_id?: string; page_number?: number; title?: string }>(
+      `/api/advanced/resolve-doc-ref?ref=${encodeURIComponent(ref)}`
+    ),
   getDataExtractPresets: () =>
     req<{
       presets: DataExtractPreset[];

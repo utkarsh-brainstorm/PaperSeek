@@ -294,7 +294,7 @@ def test_v5_schema_advanced_api_and_student_cluster_link(tmp_path: Path, monkeyp
         cl_list = r_cl.json()["student_clusters"]
         assert len(cl_list) == 1
         assert "doc_checklist" in cl_list[0]
-        assert cl_list[0]["doc_checklist"] == {"Aadhar": False, "TC": False, "Marksheet": False, "Samagra": False}
+        assert cl_list[0]["doc_checklist"] == {"Aadhar": True, "TC": False, "Marksheet": False, "Samagra": False}
 
         r_pre = client.get("/api/advanced/data-extract/presets")
         assert r_pre.status_code == 200
@@ -331,7 +331,7 @@ def test_v5_schema_advanced_api_and_student_cluster_link(tmp_path: Path, monkeyp
         )
         assert r_ext_prev.status_code == 200
         prev_json = r_ext_prev.json()
-        assert prev_json["columns"] == ["Student Name (Aadhar)", "Aadhaar Number"]
+        assert prev_json["columns"] == ["Extracted Name (Aadhar)", "Aadhaar Number"]
         assert prev_json["rows"] == [["Rahul Sharma", "123456789012"]]
 
         r_ext_csv = client.post(
@@ -345,7 +345,7 @@ def test_v5_schema_advanced_api_and_student_cluster_link(tmp_path: Path, monkeyp
             },
         )
         assert r_ext_csv.status_code == 200
-        assert "Student Name (Aadhar),Aadhaar Number" in r_ext_csv.text
+        assert "Extracted Name (Aadhar),Aadhaar Number" in r_ext_csv.text
 
 
 def test_prelabeled_android_bundle_locks_classification_and_runs_extraction(
@@ -455,3 +455,124 @@ def test_prelabeled_android_bundle_locks_classification_and_runs_extraction(
         )
         assert r_q.status_code == 200
         assert r_q.json()["rows"] == [["Amit Patel", "02/03/2013", "Male", "987654321098"]]
+
+
+def test_multi_aadhar_80pct_firstname_threshold_checklist_and_doc_ref(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from backend.core.database import db_session, utc_now
+    from backend.services.experimental_features import compute_name_similarity_first_priority
+    from backend.services.structured_db_inserter import (
+        insert_structured_extraction_record,
+        reconcile_cluster_aadhar_roles,
+    )
+
+    # 1. Verify exact 80% first-name weight keeps parent with same surname well below student match
+    parent_match = compute_name_similarity_first_priority("Rahul Sharma", "Mahesh Sharma")
+    student_match = compute_name_similarity_first_priority("Rahul Sharma", "Rahul Verma")
+    assert parent_match["combined_similarity"] < 65.0
+    assert student_match["combined_similarity"] >= 80.0
+
+    app, settings = _setup_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        p = client.post("/api/projects", json={"name": "MultiAadharProj", "description": ""}).json()
+        b = client.post(f"/api/projects/{p['id']}/batches", json={"name": "BatchA", "description": ""}).json()
+        pid, bid = p["id"], b["id"]
+        now = utc_now()
+
+        c_a, c_b = str(uuid.uuid4()), str(uuid.uuid4())
+        d1, d2, d3 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        pg1, pg2, pg3 = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+
+        with db_session(cfg=settings) as conn:
+            conn.execute(
+                "INSERT INTO student_clusters(id, project_id, cluster_name, normalized_name, created_at, updated_at) VALUES (?, ?, 'Rahul Sharma', 'rahul sharma', ?, ?)",
+                (c_a, pid, now, now),
+            )
+            conn.execute(
+                "INSERT INTO student_clusters(id, project_id, cluster_name, normalized_name, created_at, updated_at) VALUES (?, ?, 'Priya Verma', 'priya verma', ?, ?)",
+                (c_b, pid, now, now),
+            )
+            for did, pgid, cid, fname, seq in [
+                (d1, pg1, c_a, "rahul_student.jpg", "MultiAadharProj_BatchA_00001"),
+                (d2, pg2, c_a, "mahesh_parent.jpg", "MultiAadharProj_BatchA_00002"),
+                (d3, pg3, c_b, "ramesh_parent_only.jpg", "MultiAadharProj_BatchA_00003"),
+            ]:
+                conn.execute(
+                    """
+                    INSERT INTO documents(
+                        id, project_id, batch_id, original_filename, stored_filename, file_path,
+                        file_ext, mime_type, file_size, file_hash, status, doc_type,
+                        sequence_number, sequence_code, imported_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, '/tmp/x.jpg', '.jpg', 'image/jpeg', 100, ?, 'COMPLETED', 'identity_document', 1, ?, ?, ?)
+                    """,
+                    (did, pid, bid, fname, fname, did, seq, now, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO pages(
+                        id, document_id, project_id, batch_id, page_number, image_path,
+                        thumbnail_path, width, height, ocr_status, doc_type,
+                        sequence_number, sequence_code, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 1, '/tmp/x.jpg', '/tmp/t.jpg', 100, 100, 'COMPLETED', 'identity_document', 1, ?, ?, ?)
+                    """,
+                    (pgid, did, pid, bid, seq, now, now),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO cluster_members(id, cluster_id, project_id, document_id, page_id, match_signals, confidence, created_at)
+                    VALUES (?, ?, ?, ?, ?, '["manual_cluster"]', 1.0, ?)
+                    """,
+                    (str(uuid.uuid4()), cid, pid, did, pgid, now),
+                )
+
+            # Insert all 3 Aadhar records (including parent Aadhars!)
+            for seq, pgid, did, fname, cname, ename, ano in [
+                ("MultiAadharProj_BatchA_00001", pg1, d1, "rahul_student.jpg", "Rahul Sharma", "Rahul Sharma", "111122223333"),
+                ("MultiAadharProj_BatchA_00002", pg2, d2, "mahesh_parent.jpg", "Rahul Sharma", "Mahesh Sharma", "444455556666"),
+                ("MultiAadharProj_BatchA_00003", pg3, d3, "ramesh_parent_only.jpg", "Priya Verma", "Ramesh Verma", "777788889999"),
+            ]:
+                insert_structured_extraction_record(
+                    conn,
+                    {
+                        "doc_type": "Aadhar",
+                        "sequence_code": seq,
+                        "page_id": pgid,
+                        "document_id": did,
+                        "project_id": pid,
+                        "batch_id": bid,
+                        "original_filename": fname,
+                        "cluster_name": cname,
+                        "name": ename,
+                        "dob": "01/01/2012",
+                        "gender": "Male",
+                        "aadhar_number": ano,
+                        "name_similarity": compute_name_similarity_first_priority(cname, ename)["combined_similarity"],
+                        "confidence_score": 95.0,
+                    },
+                )
+
+            rec_stats = reconcile_cluster_aadhar_roles(conn, project_id=pid)
+            assert rec_stats["student_aadhars"] == 1
+            assert rec_stats["parent_or_family_aadhars"] == 2
+
+            rows = conn.execute(
+                "SELECT sequence_code, cluster_id, person_role FROM extracted_aadhar_records ORDER BY sequence_code"
+            ).fetchall()
+            assert [(r["sequence_code"], r["cluster_id"], r["person_role"]) for r in rows] == [
+                ("MultiAadharProj_BatchA_00001", c_a, "student"),
+                ("MultiAadharProj_BatchA_00002", c_a, "parent_or_family"),
+                ("MultiAadharProj_BatchA_00003", c_b, "parent_or_family"),
+            ]
+
+        # Cluster A has student Aadhar -> Aadhar green; Cluster B has ONLY parent Aadhar -> Aadhar NOT green!
+        cl_res = client.get(f"/api/projects/{pid}/clusters").json()["student_clusters"]
+        by_id = {c["id"]: c for c in cl_res}
+        assert by_id[c_a]["doc_checklist"]["Aadhar"] is True
+        assert by_id[c_b]["doc_checklist"]["Aadhar"] is False
+
+        # Resolve clickable doc refs for new-tab redirect
+        r_ref = client.get("/api/advanced/resolve-doc-ref?ref=MultiAadharProj_BatchA_00002").json()
+        assert r_ref["found"] is True
+        assert r_ref["document_id"] == d2
+        assert r_ref["page_number"] == 1

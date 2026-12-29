@@ -654,13 +654,27 @@ class MainActivity : AppCompatActivity() {
 
                     val sName = analysis.suggestedStudentName
                     var autoNamedMsg = ""
-                    if (session.mode == CaptureMode.MANUAL_CLUSTER && !sName.isNullOrBlank()) {
-                        if (isPlaceholderClusterName(targetCluster.name)) {
-                            applyClusterName(targetCluster, sName)
-                            pendingSuggestedName = null
-                            autoNamedMsg = " · Cluster: $sName"
-                        } else if (!targetCluster.name.equals(sName, ignoreCase = true)) {
-                            pendingSuggestedName = sName
+                    if (session.mode == CaptureMode.MANUAL_CLUSTER && analysis.docType == VerifiedDocType.AADHAR) {
+                        val hasPriorStudentAadhar = targetCluster.studentAadharCaptured ||
+                            targetCluster.pages.any {
+                                it.id != captured.id &&
+                                    (it.verifiedDocType == VerifiedDocType.AADHAR || it.mlPredictedDocType == VerifiedDocType.AADHAR)
+                            }
+                        if (!hasPriorStudentAadhar) {
+                            // First Aadhar in this cluster -> student's Aadhar; auto-name or suggest once
+                            targetCluster.studentAadharCaptured = true
+                            if (!sName.isNullOrBlank()) {
+                                if (isPlaceholderClusterName(targetCluster.name)) {
+                                    applyClusterName(targetCluster, sName)
+                                    pendingSuggestedName = null
+                                    autoNamedMsg = " · Student: $sName"
+                                } else if (!targetCluster.name.equals(sName, ignoreCase = true)) {
+                                    pendingSuggestedName = sName
+                                }
+                            }
+                        } else {
+                            // Subsequent Aadhar in the SAME cluster -> parent/family Aadhar; keep student's cluster name untouched!
+                            autoNamedMsg = " · Parent/Family (kept ${targetCluster.name})"
                         }
                     }
 

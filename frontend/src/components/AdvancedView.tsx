@@ -30,9 +30,10 @@ import {
 
 interface AdvancedViewProps {
   projects: Project[];
+  onOpenDocRef?: (refValue: string) => void;
 }
 
-export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects }) => {
+export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects, onOpenDocRef }) => {
   const [subTab, setSubTab] = useState<'sql' | 'ml'>('sql');
 
   // Table / Schema / Query state
@@ -360,6 +361,7 @@ export const AdvancedView: React.FC<AdvancedViewProps> = ({ projects }) => {
                 truncated={queryResult?.truncated}
                 onExportCsv={handleExportCsv}
                 exportingCsv={exportingCsv}
+                onOpenDocRef={onOpenDocRef}
                 emptyMessage='Pick a table or write a SELECT query, then click "Run Query".'
               />
             </div>

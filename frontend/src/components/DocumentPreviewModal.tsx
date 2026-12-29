@@ -28,6 +28,7 @@ interface DocumentPreviewModalProps {
   documentId: string;
   initialPage?: number;
   highlightQuery?: string;
+  embedded?: boolean;
   onClose: () => void;
   onDeleted?: (documentId: string) => void;
   onChanged?: () => void;
@@ -65,6 +66,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   documentId,
   initialPage = 1,
   highlightQuery = '',
+  embedded = false,
   onClose,
   onDeleted,
   onChanged,
@@ -192,8 +194,20 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6">
-      <div className="w-full h-full max-w-7xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    <div
+      className={
+        embedded
+          ? 'flex-1 flex flex-col min-h-0 overflow-hidden bg-white dark:bg-zinc-950'
+          : 'fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 md:p-6'
+      }
+    >
+      <div
+        className={
+          embedded
+            ? 'w-full h-full flex flex-col overflow-hidden'
+            : 'w-full h-full max-w-7xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col'
+        }
+      >
         {/* Top Bar */}
         <div className="h-14 px-4 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-4 shrink-0 bg-zinc-50/70 dark:bg-zinc-900/70">
           <div className="flex items-center gap-3 min-w-0">

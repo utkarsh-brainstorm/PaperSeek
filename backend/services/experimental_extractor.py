@@ -13,6 +13,7 @@ from backend.core.config import Settings, settings as default_settings
 from backend.services.experimental_features import (
     AADHAR_LINE_LABELS,
     SAMAGRA_LINE_LABELS,
+    STUDENT_AADHAR_SIM_THRESHOLD,
     compute_name_similarity_first_priority,
     featurize_ocr_line,
 )
@@ -188,6 +189,7 @@ class ExperimentalExtractorService:
         batch_id: str,
         original_filename: str,
         cluster_name: str,
+        cluster_id: str = "",
         effective_text: str,
         regions_json: str = "[]",
         width: int = 0,
@@ -298,14 +300,15 @@ class ExperimentalExtractorService:
             if (cluster_name and extracted_name)
             else 0.0
         )
+        person_role = "student" if (not cluster_name or sim >= STUDENT_AADHAR_SIM_THRESHOLD) else "parent_or_family"
         is_outlier = 0
         outlier_reason = ""
         if not aadhar_number:
             is_outlier = 1
             outlier_reason = "Missing 12-digit Aadhaar number"
-        elif cluster_name and extracted_name and sim < 65.0:
+        elif cluster_name and extracted_name and sim < STUDENT_AADHAR_SIM_THRESHOLD:
             is_outlier = 1
-            outlier_reason = f"Name mismatch vs cluster ({sim:.0f}% similarity)"
+            outlier_reason = f"Parent / Other Person ({sim:.0f}% match vs {cluster_name})"
 
         conf = 0.0
         conf += 35.0 if aadhar_number else 0.0
@@ -321,7 +324,9 @@ class ExperimentalExtractorService:
             "project_id": project_id,
             "batch_id": batch_id,
             "original_filename": original_filename,
+            "cluster_id": cluster_id,
             "cluster_name": cluster_name,
+            "person_role": person_role,
             "name": extracted_name,
             "dob": dob,
             "gender": gender,
@@ -343,6 +348,7 @@ class ExperimentalExtractorService:
         batch_id: str,
         original_filename: str,
         cluster_name: str,
+        cluster_id: str = "",
         effective_text: str,
         regions_json: str = "[]",
         width: int = 0,
@@ -497,6 +503,7 @@ class ExperimentalExtractorService:
             "project_id": project_id,
             "batch_id": batch_id,
             "original_filename": original_filename,
+            "cluster_id": cluster_id,
             "cluster_name": cluster_name,
             "family_id": family_id,
             "members": members,

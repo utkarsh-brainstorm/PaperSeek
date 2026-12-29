@@ -9,7 +9,11 @@ import type {
 import { RenderedDataTable } from './RenderedDataTable';
 import { type QueryFieldOption, VisualQueryBuilder } from './VisualQueryBuilder';
 
-export const DataExtractionView: React.FC = () => {
+interface DataExtractionViewProps {
+  onOpenDocRef?: (refValue: string) => void;
+}
+
+export const DataExtractionView: React.FC<DataExtractionViewProps> = ({ onOpenDocRef }) => {
   const [presets, setPresets] = useState<DataExtractPreset[]>([]);
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([]);
   const [batches, setBatches] = useState<Array<{ id: string; project_id: string; name: string }>>([]);
@@ -379,6 +383,7 @@ export const DataExtractionView: React.FC = () => {
           truncated={preview?.truncated}
           onExportCsv={handleExportCsv}
           exportingCsv={exporting}
+          onOpenDocRef={onOpenDocRef}
           emptyMessage='Choose your dataset & columns above, then click "Extract Table" to preview and export.'
         />
       </div>
